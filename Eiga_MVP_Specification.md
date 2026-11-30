@@ -44,6 +44,7 @@ Eiga should adapt to the user's existing media organization rather than force ev
 - Download from the player.
 - Browser-based Google Cast sender support for compatible Chromecast devices.
 - Responsive desktop and mobile web interface.
+- Process-isolated plugin system (JSON-RPC lifecycle hooks, frontend extensions).
 - TOML configuration.
 
 Do not add features outside this scope unless required for correctness, security, or a working MVP.
@@ -62,6 +63,7 @@ Do not add features outside this scope unless required for correctness, security
 | Container remuxing | FFmpeg, only when required |
 | Authentication | Server-side sessions |
 | Password hashing | bcrypt |
+| Plugin runtime | Process-isolated child processes + JSON-RPC 2.0 |
 
 Prefer standard-library functionality and existing dependencies already present in the project. Any new dependency must have a clear, necessary justification.
 
@@ -83,12 +85,14 @@ eiga/
 │   ├── scanner/
 │   ├── media/
 │   ├── streaming/
-│   └── progress/
+│   ├── progress/
+│   └── plugin/
 ├── web/
 │   ├── index.html
 │   ├── css/
 │   ├── js/
 │   └── assets/
+├── plugins/
 ├── data/
 ├── config.toml
 ├── go.mod
@@ -146,6 +150,10 @@ scan_interval_seconds = 300
 
 [casting]
 enabled = true
+
+[plugins]
+enabled = true
+directory = "./plugins"
 ```
 
 Requirements:
@@ -397,7 +405,50 @@ Initially prioritize compatible H.264/AAC media in MP4 containers. Inspect compa
 
 A custom receiver and native mobile sender apps are outside the MVP. Start with the supported browser sender flow.
 
-## 13. API
+## 13. Plugin system
+
+Eiga provides a lightweight, process-isolated plugin system for extending backend metadata/notifications and injecting frontend themes and UI controls without compromising Eiga's low memory footprint.
+
+### Structure
+Each plugin lives in its own subdirectory under `./plugins/<plugin-id>/` with a `manifest.json`:
+
+```json
+{
+  "id": "discord-notify",
+  "name": "Discord Notifier",
+  "version": "1.0.0",
+  "description": "Notifies Discord channels when new media is added or playback finishes",
+  "entry": "./notify.sh",
+  "hooks": ["media.scanned", "playback.finish"],
+  "client": {
+    "script": "client.js",
+    "style": "theme.css"
+  }
+}
+```
+
+### Backend: Subprocess & JSON-RPC
+- Plugins can be written in any language (Go, Python, Node, Shell script).
+- When a hook triggers, Eiga invokes the plugin executable with JSON-RPC 2.0 over standard I/O:
+  `{"jsonrpc": "2.0", "method": "media.scanned", "params": {"media": {...}}}`
+- Supported lifecycle hooks:
+  - `media.scanned`: fired when media item is discovered/updated; can enrich title, year, or artwork path.
+  - `playback.start`: fired when playback begins.
+  - `playback.progress`: throttled progress reports.
+  - `playback.finish`: fired when an item reaches completed status (>90%).
+- Process supervision:
+  - Hooks execute with a strict 5-second timeout to avoid stalling server operations.
+  - Failures in a plugin never crash Eiga or corrupt the database.
+
+### Frontend: Client extensions
+- Eiga serves plugin client scripts and styles at `/api/plugins/:id/assets/*`.
+- Loaded plugins are injected into the frontend shell, providing access to `window.eiga`:
+  - `eiga.registerTheme({ id, name, cssPath })`
+  - `eiga.registerPlayerButton({ id, icon, tooltip, onClick(media) })`
+  - `eiga.registerDetailPanel({ id, title, render(container, media) })`
+  - `eiga.registerMenuItem({ id, label, onClick() })`
+
+## 14. API
 
 Use a consistent REST API with JSON responses and appropriate status codes.
 
@@ -428,11 +479,15 @@ POST /api/progress
 GET  /api/history
 
 GET  /api/search?q=
+
+GET  /api/plugins
+POST /api/plugins/:id/reload
+GET  /api/plugins/:id/assets/*
 ```
 
 Validate inputs, authenticate protected endpoints, do not expose absolute filesystem paths, use stable media IDs, return safe errors, and enforce authorization on media streams as well as JSON APIs.
 
-## 14. Security
+## 15. Security
 
 - bcrypt password hashing.
 - Cryptographically random session tokens; store hashes.
@@ -442,11 +497,12 @@ Validate inputs, authenticate protected endpoints, do not expose absolute filesy
 - Path traversal prevention and strict library-root validation.
 - Safe path resolution; never allow arbitrary filesystem access.
 - Safe FFmpeg invocation without shell interpolation.
+- Process isolation and execution timeouts on plugins.
 - Input and request-size validation.
 - Session expiration and invalidation.
 - User-scoped progress and history.
 
-## 15. Performance requirements
+## 16. Performance requirements
 
 Low resource usage is a core product requirement, not a deployment afterthought.
 
@@ -466,7 +522,7 @@ The previous prototype reportedly ran at approximately **10 MB RAM**. Treat that
 
 Do not introduce transcoding, large in-memory caches, or resource-intensive services into the MVP.
 
-## 16. Deployment
+## 17. Deployment
 
 1. Obtain the Eiga binary.
 2. Start Eiga (`./eiga`). If `config.toml` is absent, Eiga generates a default configuration file automatically and creates `./data`.
@@ -482,9 +538,10 @@ Provide clear startup errors for invalid configuration, database failures, and i
 
 Document installation, configuration, supported directory layouts, playback compatibility, casting requirements, and troubleshooting.
 
-## 17. Out of scope for MVP
+## 18. Out of scope for MVP
 
-- Automatic online metadata retrieval.
+- Online plugin marketplace / automatic installer (local discovery and drop-in plugins are supported).
+- Automatic online metadata retrieval without plugins.
 - Machine-learning recommendations.
 - Default or background transcoding.
 - Hardware-accelerated transcoding.
@@ -495,21 +552,21 @@ Document installation, configuration, supported directory layouts, playback comp
 - Cloud streaming infrastructure.
 - Complex roles and permissions.
 - Advanced analytics.
-- Plugin marketplace.
 - Live television.
 - Music streaming.
 - Automated subtitle downloading.
 
-## 18. Development milestones
+## 19. Development milestones
 
 1. **Foundation:** Configuration, SQLite, HTTP server, authentication, and sessions.
 2. **Libraries:** Configurable libraries, movie and series scanning, general folder browsing, artwork, stable IDs, and API.
-3. **Frontend:** Home, dynamic library navigation, folder browsing, details, search, and Continue Watching.
-4. **Playback:** Dedicated player, Range streaming, seeking, resume, progress, Next Episode, and download.
-5. **Casting:** Browser sender integration, receiver discovery, reachable media URLs, controls, and progress synchronization.
-6. **Validation and release:** Security review, memory/CPU profiling, error handling, documentation, and release builds.
+3. **Plugins & Extensions:** Plugin discovery (`./plugins`), manifest validation, JSON-RPC hook runner, frontend asset serving, and `window.eiga` client API.
+4. **Frontend:** Home, dynamic library navigation, folder browsing, details, search, Continue Watching, and plugin UI hooks.
+5. **Playback:** Dedicated player, Range streaming, seeking, resume, progress, Next Episode, WebVTT subtitles, ephemeral tokens, and download.
+6. **Casting:** Browser sender integration, receiver discovery, reachable media URLs, controls, and progress synchronization.
+7. **Validation and release:** Security review, memory/CPU profiling, error handling, documentation, and release builds.
 
-## 19. Acceptance criteria
+## 20. Acceptance criteria
 
 ### Libraries
 - Multiple independent libraries work, including multiple libraries of the same type.
@@ -520,6 +577,12 @@ Document installation, configuration, supported directory layouts, playback comp
 - General video folders remain browsable.
 - Anime uses the same episodic model as other series.
 - No OVA or Specials-specific implementation exists.
+
+### Plugins
+- Discovers valid plugins in `./plugins` with `manifest.json`.
+- Dispatches `media.scanned`, `playback.start`, `playback.progress`, and `playback.finish` hooks over JSON-RPC.
+- Plugin crashes or timeouts do not crash Eiga or stall scans/playback.
+- Serves plugin scripts/styles and initializes `window.eiga` API in the frontend.
 
 ### Accounts
 - First-run setup works.
