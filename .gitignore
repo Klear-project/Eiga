@@ -1,0 +1,11 @@
+# Binaries
+eiga
+*.exe
+*.test
+
+# Runtime data
+data/
+Media/
+
+# Internal scratch & tooling
+.superpowers/
