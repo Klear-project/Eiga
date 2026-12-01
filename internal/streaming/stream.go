@@ -30,18 +30,29 @@ var videoContentTypes = map[string]string{
 
 // Handler serves Range-capable media streams, subtitle tracks, and downloads.
 type Handler struct {
-	cfg  *config.Config
-	db   *database.DB
-	auth *auth.Service
+	cfg     *config.Config
+	db      *database.DB
+	auth    *auth.Service
+	remuxer *Remuxer
 }
 
 // NewHandler creates a streaming Handler.
 func NewHandler(cfg *config.Config, db *database.DB, authService *auth.Service) *Handler {
-	return &Handler{
-		cfg:  cfg,
-		db:   db,
-		auth: authService,
+	mediaCfg := cfg.Media
+	if mediaCfg.CachePath != "" {
+		mediaCfg.CachePath = cfg.ResolvePath(mediaCfg.CachePath)
 	}
+	return &Handler{
+		cfg:     cfg,
+		db:      db,
+		auth:    authService,
+		remuxer: NewRemuxer(&mediaCfg),
+	}
+}
+
+// SetRemuxer overrides the Remuxer used for on-demand container remuxing.
+func (h *Handler) SetRemuxer(r *Remuxer) {
+	h.remuxer = r
 }
 
 // ServeMedia streams media directly from disk using HTTP Range requests.
@@ -69,6 +80,13 @@ func (h *Handler) ServeMedia(w http.ResponseWriter, r *http.Request) {
 	}
 
 	servePath := absPath
+	if r.URL.Query().Get("remux") == "true" && h.remuxer != nil {
+		if needs, err := h.remuxer.NeedsRemux(absPath); err == nil && needs {
+			if remuxed, remuxErr := h.remuxer.Remux(absPath, mediaID); remuxErr == nil && remuxed != "" {
+				servePath = remuxed
+			}
+		}
+	}
 
 	f, err := os.Open(servePath)
 	if err != nil {
