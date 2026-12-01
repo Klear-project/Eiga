@@ -114,7 +114,7 @@ jobs:
         run: |
           ARCHIVE_BASE="eiga-${{ steps.meta.outputs.version }}-${{ matrix.label }}"
           if [[ "${{ matrix.goos }}" == "windows" ]]; then
-            (cd dist/stage && zip -q "../out/${ARCHIVE_BASE}.zip" .)
+            (cd dist/stage && zip -rq "../out/${ARCHIVE_BASE}.zip" .)
           else
             tar -C dist/stage -czf "dist/out/${ARCHIVE_BASE}.tar.gz" .
           fi
