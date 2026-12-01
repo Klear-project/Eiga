@@ -8,6 +8,7 @@ import (
 	"eiga/internal/auth"
 	"eiga/internal/config"
 	"eiga/internal/database"
+	"eiga/internal/plugin"
 	"eiga/internal/scanner"
 )
 
@@ -19,23 +20,32 @@ type Server struct {
 	DB      *database.DB
 	Auth    *auth.Service
 	Scanner *scanner.Scanner
+	Plugins *plugin.Manager
 	Router  *http.ServeMux
 
 	handler http.Handler
 }
 
-// NewServer creates a Server with auth and media routes and middleware configured.
+// NewServer creates a Server with auth, media, and plugin routes and middleware configured.
 func NewServer(cfg *config.Config, db *database.DB, authService *auth.Service) *Server {
+	pluginsMgr := plugin.NewManager(cfg.ResolvePath(cfg.Plugins.Directory), cfg.Plugins.Enabled)
+	_ = pluginsMgr.LoadPlugins()
+
+	sc := scanner.NewScanner(db, cfg.Libraries)
+	sc.SetHookDispatcher(pluginsMgr)
+
 	s := &Server{
 		Config:  cfg,
 		DB:      db,
 		Auth:    authService,
-		Scanner: scanner.NewScanner(db, cfg.Libraries),
+		Scanner: sc,
+		Plugins: pluginsMgr,
 		Router:  http.NewServeMux(),
 	}
 
 	s.registerAuthRoutes()
 	s.registerMediaRoutes()
+	s.registerPluginRoutes()
 	s.handler = s.chainMiddleware(s.Router)
 	return s
 }

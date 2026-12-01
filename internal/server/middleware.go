@@ -24,7 +24,38 @@ func UserFromContext(ctx context.Context) (*auth.User, bool) {
 }
 
 func (s *Server) chainMiddleware(next http.Handler) http.Handler {
-	return s.recovererMiddleware(s.loggerMiddleware(s.csrfMiddleware(next)))
+	return s.recovererMiddleware(s.loggerMiddleware(s.pathTraversalGuard(s.csrfMiddleware(next))))
+}
+
+func (s *Server) pathTraversalGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if containsTraversal(r.RequestURI) || containsTraversal(r.URL.RawPath) || containsTraversal(r.URL.Path) {
+			writeError(w, http.StatusBadRequest, "invalid path")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func containsTraversal(p string) bool {
+	if p == "" {
+		return false
+	}
+	// Check path part before query string
+	if idx := strings.IndexByte(p, '?'); idx >= 0 {
+		p = p[:idx]
+	}
+	lower := strings.ToLower(p)
+	if strings.Contains(lower, "%2e%2e") || strings.Contains(lower, "..%2f") || strings.Contains(lower, "..%5c") || strings.Contains(lower, "%2f..") || strings.Contains(lower, "%5c..") {
+		return true
+	}
+	norm := strings.ReplaceAll(p, "\\", "/")
+	for _, seg := range strings.Split(norm, "/") {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) recovererMiddleware(next http.Handler) http.Handler {
