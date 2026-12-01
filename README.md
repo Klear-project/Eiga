@@ -1,41 +1,31 @@
 # Eiga
 
-**Your media. Your space.**
+Eiga is a small self hosted media server in Go. If you already keep your movies, shows, anime, and random video clips organized in folders on disk, Eiga puts a browser UI and HTML5 player in front of them without requiring a metadata scraper, a CGo build toolchain, or a background transcoder.
 
-Eiga is a lightweight, self-hosted media server written in Go with SQLite (`modernc.org/sqlite`), a process-isolated JSON-RPC 2.0 plugin system, and a zero-framework vanilla HTML/CSS/JavaScript web interface.
+It uses Go's standard HTTP server for Range streaming (`206 Partial Content`), `modernc.org/sqlite` for user accounts and watch progress, and plain HTML, CSS, and JavaScript embedded directly into a single binary. Because it avoids transcoding during normal playback, your browser (or Chromecast) needs to support the underlying video and audio codecs in your files. When only the container is incompatible (for instance H.264/AAC inside an `.mkv`), Eiga can remux to MP4 on demand using FFmpeg with `-c copy` and keep the result in an LRU disk cache.
 
-## Core Principles
-
-- **Low Footprint:** Minimal idle CPU and memory usage; no background polling loops or whole-file buffering.
-- **Direct Disk Streaming:** Serves media via HTTP Range requests (`206 Partial Content`) with `http.ServeContent`.
-- **No Unnecessary Transcoding:** Plays compatible containers directly; optional on-demand remuxing via FFmpeg (`-c copy`) with an LRU-bounded disk cache.
-- **Filesystem-Driven:** Adapts to your existing Movies, TV Shows, Anime, and General Video folders while caching metadata in SQLite.
-- **Multi-User & Secure:** First-run admin setup, bcrypt passwords, SHA-256 hashed session tokens in `HttpOnly` `SameSite=Lax` cookies, CSRF protection, strict library-root path containment, and HMAC-signed ephemeral stream tokens.
-
-## Quick Start
+## Quick start
 
 ```bash
 go build -o eiga ./cmd/eiga
 ./eiga
 ```
 
-On first run, if `config.toml` does not exist, Eiga generates a default `config.toml`, creates `./data` and `./plugins`, and starts listening on `http://localhost:8081`.
+On first run, Eiga writes a default `config.toml` if one is missing, creates `./data` and `./plugins`, and starts listening on `http://localhost:8081`. Open that address in a browser to create the initial administrator account.
 
-Open the printed URL in your browser to create the initial administrator account.
+Two flags are available at startup:
 
-### CLI Flags
+- `-config <path>`: path to the TOML config file (defaults to `config.toml`)
+- `-addr <host:port>`: override `[server].address` from the config file
 
-- `-config <path>` — Path to TOML configuration file (default: `config.toml`)
-- `-addr <host:port>` — Override `[server].address` (e.g., `:8081` or `127.0.0.1:8081`)
+## Configuration
 
-## Configuration (`config.toml`)
-
-Relative paths resolve against the working directory; absolute paths are supported.
+Relative paths in `config.toml` resolve against your current working directory, and absolute paths work as written.
 
 ```toml
 [server]
 address = ":8081"
-public_url = "" # Optional LAN/HTTPS URL advertised to Chromecast receivers (e.g. "http://192.168.1.50:8081")
+public_url = "" # Set to your LAN or HTTPS URL when casting (e.g. "http://192.168.1.50:8081")
 
 [database]
 path = "./data/eiga.db"
@@ -69,7 +59,7 @@ cache_path = "./data/cache"
 max_cache_gb = 10
 download_enabled = true
 scan_interval_seconds = 300
-token_secret = "" # Set a persistent secret so stream tokens survive restarts
+token_secret = "" # Leave empty for a random per-run key, or set one to keep tokens valid across restarts
 
 [casting]
 enabled = true
@@ -79,18 +69,13 @@ enabled = true
 directory = "./plugins"
 ```
 
-### FFmpeg / FFprobe Overrides
+If FFmpeg or FFprobe live outside your `PATH`, point Eiga at them with `EIGA_FFMPEG` and `EIGA_FFPROBE` (the legacy `WEEBSTREAM_FFMPEG` and `WEEBSTREAM_FFPROBE` variables are also checked).
 
-When optional container remuxing is needed (`?remux=true`, e.g., MKV to faststart MP4 for Chromecast), Eiga checks:
+## Folder layouts
 
-1. `EIGA_FFMPEG` / `WEEBSTREAM_FFMPEG` and `EIGA_FFPROBE` / `WEEBSTREAM_FFPROBE`
-2. System `PATH` (`ffmpeg`, `ffprobe`)
+The scanner looks for `.mp4`, `.mkv`, `.webm`, `.mov`, `.m4v`, `.avi`, and `.ts` files. Unreadable folders are skipped with a log warning rather than aborting the rest of your libraries.
 
-## Supported Directory Layouts
-
-Supported video extensions: `.mp4`, `.mkv`, `.webm`, `.mov`, `.m4v`, `.avi`, `.ts`.
-
-### Movies (`type = "movies"`)
+Movies (`type = "movies"`) can live either inside their own folders or directly in the library root:
 
 ```text
 Movies/
@@ -102,9 +87,7 @@ Movies/
 └── Standalone Movie.mp4
 ```
 
-### Episodic Series (`type = "shows"`)
-
-Used uniformly for TV Shows, Anime, and Documentary series:
+Shows (`type = "shows"`) work identically for TV shows, anime, and documentary series:
 
 ```text
 TV Shows/
@@ -117,9 +100,7 @@ TV Shows/
         └── 05 - Ozymandias.mkv
 ```
 
-### General Video Collections (`type = "videos"`)
-
-Preserves arbitrary folder nesting with breadcrumb navigation:
+General video libraries (`type = "videos"`) preserve whatever nested folder hierarchy you already have and expose breadcrumb navigation in the UI:
 
 ```text
 Home Videos/
@@ -128,14 +109,15 @@ Home Videos/
         └── Day 01.mp4
 ```
 
-### Artwork & Sidecar Subtitles
+### Artwork and subtitles
 
-- **Artwork:** Case-insensitive `poster`, `cover`, `backdrop`, `fanart` with `.jpg`, `.jpeg`, `.png`, or `.webp` extensions.
-- **Subtitles:** `<videoname>.<lang>.srt`, `<videoname>.<lang>.vtt`, `<videoname>.srt`, or `<videoname>.vtt`. `.srt` files are converted to WebVTT on the fly.
+For artwork, Eiga checks each media folder for case-insensitive `poster`, `cover`, `backdrop`, or `fanart` images (`.jpg`, `.jpeg`, `.png`, `.webp`) in that order of preference. When none exists, the UI falls back to a placeholder card.
 
-## Plugin Development Guide
+Sidecar subtitles in the same directory as a video (`<name>.<lang>.srt`, `<name>.<lang>.vtt`, `<name>.srt`, or `<name>.vtt`) are picked up automatically. `.srt` tracks are converted to WebVTT on the fly when requested by the player or a Chromecast receiver.
 
-Drop plugins into `./plugins/<plugin-id>/` with a `manifest.json`:
+## Plugins
+
+Plugins live in subdirectories under `./plugins/<plugin-id>/` and start with a `manifest.json`:
 
 ```json
 {
@@ -152,45 +134,35 @@ Drop plugins into `./plugins/<plugin-id>/` with a `manifest.json`:
 }
 ```
 
-### Backend JSON-RPC 2.0 Hooks
+### Backend hooks
 
-When a subscribed hook triggers, Eiga spawns `entry` in an isolated subprocess with a strict 5-second timeout (killing the process group on timeout) and writes a JSON-RPC 2.0 request to `stdin`:
+When `media.scanned`, `playback.start`, or `playback.finish` fires, Eiga spawns `entry` as an isolated child process, writes a JSON-RPC 2.0 request to `stdin`, and reads the JSON-RPC response from `stdout`. Each invocation gets a 5 second timeout; if a script hangs, Eiga kills its whole process group so orphaned child commands do not stick around.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"playback.finish","params":{"user_id":"...","media_id":"...","position":950,"duration":1000}}
 ```
 
-Plugins respond on `stdout` with a JSON-RPC 2.0 response (`{"jsonrpc":"2.0","id":1,"result":{...}}`).
+### Frontend extensions
 
-### Frontend `window.eiga` API
-
-Declared `client.script` and `client.style` assets are served via `/api/plugins/<id>/assets/*` and loaded at startup:
+Any `client.script` and `client.style` declared in a manifest are served from `/api/plugins/<id>/assets/*` and loaded when the app boots. Scripts can register extensions on `window.eiga`:
 
 - `eiga.registerTheme({ id, name, cssPath })`
 - `eiga.registerPlayerButton({ id, icon, tooltip, onClick(media) })`
 - `eiga.registerDetailPanel({ id, title, render(container, media) })`
 - `eiga.registerMenuItem({ id, label, onClick() })`
 
-## Chromecast Setup
+## Chromecast
 
-Chromecast devices are external receivers on your local network and cannot reach `http://localhost:8081` or `http://127.0.0.1:8081`.
+A Chromecast receiver on your TV talks to Eiga over your local network, which means `http://localhost:8081` and `http://127.0.0.1:8081` will fail to load on the device. Either open the web UI in Chrome using the `Network URL` printed at startup, or set `server.public_url` in `config.toml` to a reachable LAN address.
 
-- Open Eiga in Chrome using your machine's LAN IP (displayed in the startup banner as `Network URL`), **or**
-- Set `server.public_url = "http://<LAN-IP>:8081"` in `config.toml`.
+When you start casting, the web client requests a short lived HMAC stream token from `/api/media/:id/stream-token` and sends `/media/:id?token=...&remux=true` (along with any discovered WebVTT tracks) to the receiver.
 
-When casting starts, Eiga issues a short-lived HMAC-signed stream token (`/api/media/:id/stream-token`) and passes reachable media and WebVTT subtitle URLs to the Chromecast receiver.
+## Tests and memory usage
 
-## Verified Benchmarks & Testing
-
-Run the full unit and integration test suite:
+Run the unit and integration tests with:
 
 ```bash
 go test ./...
 ```
 
-### Idle Memory Measurement
-
-Measured on Linux x86_64 with Go 1.27 (`modernc.org/sqlite` pure-Go driver):
-
-- **Go Heap (`runtime.MemStats.Alloc` after `runtime.GC()` in `test/integration/memory_test.go`):** `0.73 MB`
-- **Standalone `./eiga` process idle RSS (`VmRSS` via `/proc/<pid>/status` after startup with auto-generated `config.toml` and SQLite WAL):** `15,768 kB` (~`15.4 MB`)
+On Linux x86_64 (Go 1.27, pure-Go `modernc.org/sqlite`), `TestMemory_BaselineIdleFootprint` measured `0.73 MB` of Go heap (`runtime.MemStats.Alloc` after `runtime.GC()`). Running the compiled `./eiga` binary directly with a fresh auto-generated `config.toml` and SQLite WAL database measured `15,768 kB` (~`15.4 MB`) resident set size (`VmRSS` in `/proc/<pid>/status`).
