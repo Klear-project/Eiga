@@ -2,21 +2,44 @@
 
 Eiga is a small self hosted media server in Go. If you already keep your movies, shows, anime, and random video clips organized in folders on disk, Eiga puts a browser UI and HTML5 player in front of them without requiring a metadata scraper, a CGo build toolchain, or a background transcoder.
 
-It uses Go's standard HTTP server for Range streaming (`206 Partial Content`), `modernc.org/sqlite` for user accounts and watch progress, and plain HTML, CSS, and JavaScript embedded directly into a single binary. Because it avoids transcoding during normal playback, your browser (or Chromecast) needs to support the underlying video and audio codecs in your files. When only the container is incompatible (for instance H.264/AAC inside an `.mkv`), Eiga can remux to MP4 on demand using FFmpeg with `-c copy` and keep the result in an LRU disk cache.
+It uses Go's standard HTTP server for Range streaming (`206 Partial Content`), `modernc.org/sqlite` for user accounts and watch progress, and plain HTML, CSS, and JavaScript embedded directly into a single binary. Because it avoids transcoding during normal playback, your browser (or Chromecast) needs to support the underlying video and audio codecs in your files. When a client requests `?remux=true` (as the Chromecast sender does for incompatible containers such as `.mkv`), Eiga remuxes the stream to MP4 on demand using FFmpeg with `-c copy` and keeps the result in an LRU disk cache.
 
 ## Quick start
 
+Download a prebuilt archive from [GitHub Releases](https://github.com/Klear-project/Eiga/releases), install with Go, or build from source:
+
 ```bash
+go install github.com/Klear-project/Eiga/cmd/eiga@latest
+```
+
+```bash
+git clone https://github.com/Klear-project/Eiga.git
+cd Eiga
 go build -o eiga ./cmd/eiga
 ./eiga
 ```
 
-On first run, Eiga writes a default `config.toml` if one is missing, creates `./data` and `./plugins`, and starts listening on `http://localhost:8081`. Open that address in a browser to create the initial administrator account.
+On first run, Eiga writes a default `config.toml` if one is missing (you can also copy `config.toml.example` to `config.toml` and edit it beforehand), creates `./data` and `./plugins`, and starts listening on `http://localhost:8081`. Open that address in a browser to create the initial administrator account.
 
 Two flags are available at startup:
 
 - `-config <path>`: path to the TOML config file (defaults to `config.toml`)
 - `-addr <host:port>`: override `[server].address` from the config file
+
+### Building for Raspberry Pi and other architectures
+
+Because SQLite runs in pure Go (`modernc.org/sqlite`), cross-compiling needs no C toolchain (`CGO_ENABLED=0`):
+
+```bash
+# Raspberry Pi 3/4/5 (64-bit OS)
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o eiga ./cmd/eiga
+
+# Raspberry Pi 2/3/4 (32-bit Raspberry Pi OS)
+CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -o eiga ./cmd/eiga
+
+# Raspberry Pi Zero / Pi 1
+CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -o eiga ./cmd/eiga
+```
 
 ## Configuration
 
@@ -69,7 +92,7 @@ enabled = true
 directory = "./plugins"
 ```
 
-If FFmpeg or FFprobe live outside your `PATH`, point Eiga at them with `EIGA_FFMPEG` and `EIGA_FFPROBE` (the legacy `WEEBSTREAM_FFMPEG` and `WEEBSTREAM_FFPROBE` variables are also checked).
+If FFmpeg or FFprobe live outside your `PATH`, point Eiga at them with `EIGA_FFMPEG` and `EIGA_FFPROBE`.
 
 ## Folder layouts
 
@@ -166,3 +189,7 @@ go test ./...
 ```
 
 On Linux x86_64 (Go 1.27, pure-Go `modernc.org/sqlite`), `TestMemory_BaselineIdleFootprint` measured `0.73 MB` of Go heap (`runtime.MemStats.Alloc` after `runtime.GC()`). Running the compiled `./eiga` binary directly with a fresh auto-generated `config.toml` and SQLite WAL database measured `15,768 kB` (~`15.4 MB`) resident set size (`VmRSS` in `/proc/<pid>/status`).
+
+## License
+
+Eiga is licensed under the GNU Affero General Public License v3.0 (`AGPL-3.0`). See [LICENSE](LICENSE) for the full text.
