@@ -1,49 +1,105 @@
+<div align="center">
+
 # Eiga
 
-Eiga is a small self hosted media server in Go. If you already keep your movies, shows, anime, and random video clips organized in folders on disk, Eiga puts a browser UI and HTML5 player in front of them without requiring a metadata scraper, a CGo build toolchain, or a background transcoder.
+**Eiga is a free, open-source self-hosted media server written in Go.**
 
-It uses Go's standard HTTP server for Range streaming (`206 Partial Content`), `modernc.org/sqlite` for user accounts and watch progress, and plain HTML, CSS, and JavaScript embedded directly into a single binary. Because it avoids transcoding during normal playback, your browser (or Chromecast) needs to support the underlying video and audio codecs in your files. When a client requests `?remux=true` (as the Chromecast sender does for incompatible containers such as `.mkv`), Eiga remuxes the stream to MP4 on demand using FFmpeg with `-c copy` and keeps the result in an LRU disk cache.
+[![Go Version](https://img.shields.io/github/go-mod/go-version/Klear-project/Eiga)](https://github.com/Klear-project/Eiga/blob/main/go.mod) [![License](https://img.shields.io/github/license/Klear-project/Eiga)](https://github.com/Klear-project/Eiga/blob/main/LICENSE) [![GitHub Release](https://img.shields.io/github/v/release/Klear-project/Eiga?sort=date&display_name=tag&style=flat)](https://github.com/Klear-project/Eiga/releases/latest) ![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Raspberry%20Pi-blue)
 
-## Quick start
+</div>
 
-Download a prebuilt archive from [GitHub Releases](https://github.com/Klear-project/Eiga/releases), install with Go, or build from source:
+Eiga puts a browser UI and HTML5 player in front of the movies, shows, anime, and video folders you already keep on disk. It ships as a single static binary with no CGo dependencies, no metadata scraper, and no background transcoder.
+
+## Main features
+
+* Folder-driven libraries for movies, series/anime, and nested general video directories
+* Embedded web UI and HTML5 player compiled directly into one binary
+* HTTP Range (`206 Partial Content`) direct streaming and file downloads
+* Pure-Go SQLite (`modernc.org/sqlite`) storage for user accounts, sessions, and watch progress
+* Continue Watching tracking, recently added shelves, search, and automatic next-episode lookup
+* Folder-local artwork discovery (`poster`, `cover`, `backdrop`, `fanart`) with placeholder fallbacks
+* Sidecar `.srt` and `.vtt` subtitle discovery, converting `.srt` to WebVTT on the fly
+* On-demand FFmpeg `-c copy` MP4 remuxing with an LRU disk cache when `?remux=true` is requested
+* Google Cast sender integration using short-lived HMAC stream tokens
+* Process-isolated JSON-RPC 2.0 backend hooks and frontend UI/theme extensions
+* Small memory footprint (`0.73 MB` Go heap, `~15.4 MB` RSS at idle), suited for Raspberry Pi and low-power boards
+
+## Downloads
+
+Prebuilt archives with no CGo dependencies are published on [GitHub Releases](https://github.com/Klear-project/Eiga/releases/latest):
+
+| Platform | Architecture | Release target |
+| --- | --- | --- |
+| Linux (x86_64) | `amd64` | `linux-amd64` |
+| Linux (Raspberry Pi 3/4/5 64-bit, ARM servers) | `arm64` | `linux-arm64` |
+| Linux (Raspberry Pi 2/3/4 32-bit) | `armv7` | `linux-armv7` |
+| Linux (Raspberry Pi Zero / Pi 1) | `armv6` | `linux-armv6` |
+| Linux (32-bit x86 / RISC-V) | `386`, `riscv64` | `linux-386`, `linux-riscv64` |
+| macOS (Intel / Apple Silicon) | `amd64`, `arm64` | `darwin-amd64`, `darwin-arm64` |
+| Windows | `amd64`, `arm64` | `windows-amd64`, `windows-arm64` |
+| FreeBSD | `amd64` | `freebsd-amd64` |
+
+Extract the archive and run `./eiga` (or `eiga.exe` on Windows). On first run, Eiga writes a default `config.toml` if one is missing, creates `./data` and `./plugins`, and starts listening on `http://localhost:8081`. Open that URL in a browser to create the initial administrator account.
+
+You can also install directly with Go:
 
 ```bash
 go install github.com/Klear-project/Eiga/cmd/eiga@latest
 ```
 
-```bash
-git clone https://github.com/Klear-project/Eiga.git
-cd Eiga
-go build -o eiga ./cmd/eiga
-./eiga
-```
+## Development setup
 
-On first run, Eiga writes a default `config.toml` if one is missing (you can also copy `config.toml.example` to `config.toml` and edit it beforehand), creates `./data` and `./plugins`, and starts listening on `http://localhost:8081`. Open that address in a browser to create the initial administrator account.
+### Prerequisites
 
-Two flags are available at startup:
+- **Go** `1.27+` (see [go.mod](go.mod))
+- **FFmpeg / FFprobe** (optional, only needed for `?remux=true` container remuxing)
+
+### Building from source
+
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/Klear-project/Eiga.git
+   cd Eiga
+   ```
+
+2. Build the binary:
+   ```bash
+   go build -o eiga ./cmd/eiga
+   ```
+
+3. Cross-compile for Raspberry Pi or other boards (`CGO_ENABLED=0`):
+   ```bash
+   # Raspberry Pi 3/4/5 (64-bit OS)
+   CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o eiga ./cmd/eiga
+
+   # Raspberry Pi 2/3/4 (32-bit Raspberry Pi OS)
+   CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -o eiga ./cmd/eiga
+
+   # Raspberry Pi Zero / Pi 1
+   CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -o eiga ./cmd/eiga
+   ```
+
+### Running and startup flags
+
+Copy [config.toml.example](config.toml.example) to `config.toml` if you want to customize libraries before first launch, or run `./eiga` directly to generate one:
 
 - `-config <path>`: path to the TOML config file (defaults to `config.toml`)
 - `-addr <host:port>`: override `[server].address` from the config file
 
-### Building for Raspberry Pi and other architectures
+### Running tests and checks
 
-Because SQLite runs in pure Go (`modernc.org/sqlite`), cross-compiling needs no C toolchain (`CGO_ENABLED=0`):
+Run `go vet` and the unit and integration test suite:
 
 ```bash
-# Raspberry Pi 3/4/5 (64-bit OS)
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o eiga ./cmd/eiga
-
-# Raspberry Pi 2/3/4 (32-bit Raspberry Pi OS)
-CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -o eiga ./cmd/eiga
-
-# Raspberry Pi Zero / Pi 1
-CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -o eiga ./cmd/eiga
+go vet ./...
+go test -count=1 ./...
 ```
+
+On Linux x86_64 (Go 1.27, `modernc.org/sqlite`), `TestMemory_BaselineIdleFootprint` measured `0.73 MB` of Go heap (`runtime.MemStats.Alloc` after `runtime.GC()`). Running the compiled `./eiga` binary directly with a fresh auto-generated `config.toml` and SQLite WAL database measured `15,768 kB` (`~15.4 MB`) resident set size (`VmRSS` in `/proc/<pid>/status`).
 
 ## Configuration
 
-Relative paths in `config.toml` resolve against your current working directory, and absolute paths work as written.
+Relative paths in `config.toml` resolve against your current working directory, and absolute paths work as written. See [config.toml.example](config.toml.example) for the full default template:
 
 ```toml
 [server]
@@ -159,7 +215,7 @@ Plugins live in subdirectories under `./plugins/<plugin-id>/` and start with a `
 
 ### Backend hooks
 
-When `media.scanned`, `playback.start`, or `playback.finish` fires, Eiga spawns `entry` as an isolated child process, writes a JSON-RPC 2.0 request to `stdin`, and reads the JSON-RPC response from `stdout`. Each invocation gets a 5 second timeout; if a script hangs, Eiga kills its whole process group so orphaned child commands do not stick around.
+When `media.scanned`, `playback.start`, or `playback.finish` fires, Eiga spawns `entry` as an isolated child process, writes a JSON-RPC 2.0 request to `stdin`, and reads the JSON-RPC response from `stdout`. Each invocation gets a 5 second timeout; if a script hangs, Eiga kills its process group or process tree so orphaned child commands do not stick around.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"playback.finish","params":{"user_id":"...","media_id":"...","position":950,"duration":1000}}
@@ -178,18 +234,10 @@ Any `client.script` and `client.style` declared in a manifest are served from `/
 
 A Chromecast receiver on your TV talks to Eiga over your local network, which means `http://localhost:8081` and `http://127.0.0.1:8081` will fail to load on the device. Either open the web UI in Chrome using the `Network URL` printed at startup, or set `server.public_url` in `config.toml` to a reachable LAN address.
 
-When you start casting, the web client requests a short lived HMAC stream token from `/api/media/:id/stream-token` and sends `/media/:id?token=...&remux=true` (along with any discovered WebVTT tracks) to the receiver.
-
-## Tests and memory usage
-
-Run the unit and integration tests with:
-
-```bash
-go test ./...
-```
-
-On Linux x86_64 (Go 1.27, pure-Go `modernc.org/sqlite`), `TestMemory_BaselineIdleFootprint` measured `0.73 MB` of Go heap (`runtime.MemStats.Alloc` after `runtime.GC()`). Running the compiled `./eiga` binary directly with a fresh auto-generated `config.toml` and SQLite WAL database measured `15,768 kB` (~`15.4 MB`) resident set size (`VmRSS` in `/proc/<pid>/status`).
+When you start casting, the web client requests a short-lived HMAC stream token from `/api/media/:id/stream-token` and sends `/media/:id?token=...&remux=true` (along with any discovered WebVTT tracks) to the receiver.
 
 ## License
 
-Eiga is licensed under the GNU Affero General Public License v3.0 (`AGPL-3.0`). See [LICENSE](LICENSE) for the full text.
+[![GNU AGPLv3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0.en.html)
+
+Eiga is licensed under the GNU Affero General Public License v3.0 (`AGPL-3.0`). You may copy, distribute, and modify the software under the terms of the AGPL-3.0, including making source code available to users who interact with modified versions over a network. See [LICENSE](LICENSE) for the full license text.
