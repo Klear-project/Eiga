@@ -14,7 +14,6 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -192,13 +191,7 @@ func (m *Manager) runPluginHook(p Plugin, hook string, params any) ([]byte, erro
 	cmd := exec.CommandContext(ctx, entryPath)
 	cmd.Dir = p.Dir
 	cmd.Stdin = bytes.NewReader(reqBody)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
+	configureSubprocess(cmd)
 	cmd.WaitDelay = 500 * time.Millisecond
 
 	var stdout, stderr limitedBuffer

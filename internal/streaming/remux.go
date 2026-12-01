@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/Klear-project/Eiga/internal/config"
@@ -249,14 +248,4 @@ func (r *Remuxer) pruneLRULocked() error {
 	}
 
 	return nil
-}
-
-func fileAccessTime(fi os.FileInfo) time.Time {
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok && st != nil {
-		atime := time.Unix(int64(st.Atim.Sec), int64(st.Atim.Nsec))
-		if !atime.IsZero() {
-			return atime
-		}
-	}
-	return fi.ModTime()
 }
