@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"eiga/internal/config"
+	"github.com/Klear-project/Eiga/internal/config"
 )
 
 func TestConfig_DefaultConfig(t *testing.T) {

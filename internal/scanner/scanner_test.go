@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"eiga/internal/config"
-	"eiga/internal/database"
-	"eiga/internal/media"
-	"eiga/internal/scanner"
+	"github.com/Klear-project/Eiga/internal/config"
+	"github.com/Klear-project/Eiga/internal/database"
+	"github.com/Klear-project/Eiga/internal/media"
+	"github.com/Klear-project/Eiga/internal/scanner"
 )
 
 func TestParseMovie(t *testing.T) {

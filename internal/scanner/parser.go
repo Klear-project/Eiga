@@ -10,14 +10,14 @@ import (
 )
 
 var (
-	movieParenYearRe   = regexp.MustCompile(`[\(\[]\s*((?:19|20)\d{2})\s*[\)\]]`)
-	movieLooseYearRe   = regexp.MustCompile(`(?:^|[.\s_-])((?:19|20)\d{2})(?:[.\s_-]|$)`)
-	episodeSxxExxRe    = regexp.MustCompile(`(?i)S(\d{1,3})[\s._-]*E(\d{1,4})(.*)$`)
-	episodeNxNRe       = regexp.MustCompile(`(?i)(?:^|[^0-9])(\d{1,3})x(\d{1,4})(.*)$`)
-	episodeOnlyERe     = regexp.MustCompile(`(?i)^E(\d{1,4})(.*)$`)
-	episodeLeadingNum  = regexp.MustCompile(`^\s*(\d{1,4})(?:\s*[-._\s]\s*(.*))?$`)
-	seasonDirRe        = regexp.MustCompile(`(?i)(?:^|/)Season[\s._-]*(\d{1,3})(?:$|/)`)
-	seasonShortDirRe   = regexp.MustCompile(`(?i)(?:^|/)S(\d{1,3})(?:$|/)`)
+	movieParenYearRe  = regexp.MustCompile(`[\(\[]\s*((?:19|20)\d{2})\s*[\)\]]`)
+	movieLooseYearRe  = regexp.MustCompile(`(?:^|[.\s_-])((?:19|20)\d{2})(?:[.\s_-]|$)`)
+	episodeSxxExxRe   = regexp.MustCompile(`(?i)S(\d{1,3})[\s._-]*E(\d{1,4})(.*)$`)
+	episodeNxNRe      = regexp.MustCompile(`(?i)(?:^|[^0-9])(\d{1,3})x(\d{1,4})(.*)$`)
+	episodeOnlyERe    = regexp.MustCompile(`(?i)^E(\d{1,4})(.*)$`)
+	episodeLeadingNum = regexp.MustCompile(`^\s*(\d{1,4})(?:\s*[-._\s]\s*(.*))?$`)
+	seasonDirRe       = regexp.MustCompile(`(?i)(?:^|/)Season[\s._-]*(\d{1,3})(?:$|/)`)
+	seasonShortDirRe  = regexp.MustCompile(`(?i)(?:^|/)S(\d{1,3})(?:$|/)`)
 )
 
 // ParseMovie extracts a clean movie title and optional release year from filename and foldername.

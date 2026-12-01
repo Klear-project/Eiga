@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"eiga/internal/auth"
-	"eiga/internal/database"
-	"eiga/internal/progress"
+	"github.com/Klear-project/Eiga/internal/auth"
+	"github.com/Klear-project/Eiga/internal/database"
+	"github.com/Klear-project/Eiga/internal/progress"
 )
 
 type mockHookDispatcher struct {

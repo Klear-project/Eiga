@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"eiga/internal/plugin"
+	"github.com/Klear-project/Eiga/internal/plugin"
 )
 
 type pluginClientResponse struct {

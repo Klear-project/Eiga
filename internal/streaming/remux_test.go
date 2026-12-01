@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"eiga/internal/config"
-	"eiga/internal/streaming"
+	"github.com/Klear-project/Eiga/internal/config"
+	"github.com/Klear-project/Eiga/internal/streaming"
 )
 
 func TestRemux_LRUEviction(t *testing.T) {

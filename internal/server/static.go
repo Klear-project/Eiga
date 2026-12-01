@@ -6,7 +6,7 @@ import (
 	"path"
 	"strings"
 
-	"eiga/web"
+	"github.com/Klear-project/Eiga/web"
 )
 
 func (s *Server) registerStaticRoutes() {

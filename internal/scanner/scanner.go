@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"eiga/internal/config"
-	"eiga/internal/database"
-	"eiga/internal/media"
+	"github.com/Klear-project/Eiga/internal/config"
+	"github.com/Klear-project/Eiga/internal/database"
+	"github.com/Klear-project/Eiga/internal/media"
 )
 
 var videoExtensions = map[string]bool{

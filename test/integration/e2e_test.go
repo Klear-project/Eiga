@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"eiga/internal/auth"
-	"eiga/internal/config"
-	"eiga/internal/database"
-	"eiga/internal/media"
-	"eiga/internal/server"
+	"github.com/Klear-project/Eiga/internal/auth"
+	"github.com/Klear-project/Eiga/internal/config"
+	"github.com/Klear-project/Eiga/internal/database"
+	"github.com/Klear-project/Eiga/internal/media"
+	"github.com/Klear-project/Eiga/internal/server"
 )
 
 func TestE2E_FullUserWorkflow(t *testing.T) {

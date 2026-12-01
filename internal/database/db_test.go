@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"eiga/internal/database"
+	"github.com/Klear-project/Eiga/internal/database"
 )
 
 func TestDB_OpenAndPragmas(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"eiga/internal/media"
+	"github.com/Klear-project/Eiga/internal/media"
 )
 
 var langLabels = map[string]string{

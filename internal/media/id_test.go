@@ -3,7 +3,7 @@ package media_test
 import (
 	"testing"
 
-	"eiga/internal/media"
+	"github.com/Klear-project/Eiga/internal/media"
 )
 
 func TestGenerateMediaID_Stability(t *testing.T) {

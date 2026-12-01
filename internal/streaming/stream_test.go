@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"eiga/internal/auth"
-	"eiga/internal/config"
-	"eiga/internal/database"
-	"eiga/internal/media"
-	"eiga/internal/scanner"
-	"eiga/internal/streaming"
+	"github.com/Klear-project/Eiga/internal/auth"
+	"github.com/Klear-project/Eiga/internal/config"
+	"github.com/Klear-project/Eiga/internal/database"
+	"github.com/Klear-project/Eiga/internal/media"
+	"github.com/Klear-project/Eiga/internal/scanner"
+	"github.com/Klear-project/Eiga/internal/streaming"
 )
 
 func setupStreamingEnv(t *testing.T) (*streaming.Handler, *auth.Service, *database.DB, string, string, string) {

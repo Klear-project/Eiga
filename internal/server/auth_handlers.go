@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"eiga/internal/auth"
+	"github.com/Klear-project/Eiga/internal/auth"
 )
 
 type credentialsRequest struct {

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"eiga/internal/progress"
+	"github.com/Klear-project/Eiga/internal/progress"
 )
 
 type saveProgressRequest struct {

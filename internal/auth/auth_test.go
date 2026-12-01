@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"eiga/internal/auth"
-	"eiga/internal/database"
+	"github.com/Klear-project/Eiga/internal/auth"
+	"github.com/Klear-project/Eiga/internal/database"
 )
 
 func setupTestDB(t *testing.T) *database.DB {

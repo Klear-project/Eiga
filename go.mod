@@ -1,4 +1,4 @@
-module eiga
+module github.com/Klear-project/Eiga
 
 go 1.27.4
 

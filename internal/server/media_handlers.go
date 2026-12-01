@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"eiga/internal/config"
-	"eiga/internal/media"
-	"eiga/internal/scanner"
+	"github.com/Klear-project/Eiga/internal/config"
+	"github.com/Klear-project/Eiga/internal/media"
+	"github.com/Klear-project/Eiga/internal/scanner"
 )
 
 type librarySummary struct {

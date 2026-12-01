@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"eiga/internal/database"
+	"github.com/Klear-project/Eiga/internal/database"
 )
 
 const sessionDuration = 30 * 24 * time.Hour

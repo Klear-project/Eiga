@@ -7,8 +7,8 @@ import (
 	"log"
 	"time"
 
-	"eiga/internal/database"
-	"eiga/internal/media"
+	"github.com/Klear-project/Eiga/internal/database"
+	"github.com/Klear-project/Eiga/internal/media"
 )
 
 // HookDispatcher dispatches lifecycle events to loaded backend plugins.

@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"eiga/internal/config"
+	"github.com/Klear-project/Eiga/internal/config"
 )
 
 const (
@@ -56,8 +56,8 @@ func NewRemuxer(cfg *config.MediaConfig) *Remuxer {
 	return &Remuxer{
 		CachePath:     cachePath,
 		MaxCacheBytes: maxBytes,
-		FFmpegPath:    findExecutable([]string{"EIGA_FFMPEG", "WEEBSTREAM_FFMPEG"}, "ffmpeg"),
-		FFprobePath:   findExecutable([]string{"EIGA_FFPROBE", "WEEBSTREAM_FFPROBE"}, "ffprobe"),
+		FFmpegPath:    findExecutable([]string{"EIGA_FFMPEG"}, "ffmpeg"),
+		FFprobePath:   findExecutable([]string{"EIGA_FFPROBE"}, "ffprobe"),
 	}
 }
 

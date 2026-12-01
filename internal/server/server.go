@@ -5,13 +5,13 @@ import (
 	"errors"
 	"net/http"
 
-	"eiga/internal/auth"
-	"eiga/internal/config"
-	"eiga/internal/database"
-	"eiga/internal/plugin"
-	"eiga/internal/progress"
-	"eiga/internal/scanner"
-	"eiga/internal/streaming"
+	"github.com/Klear-project/Eiga/internal/auth"
+	"github.com/Klear-project/Eiga/internal/config"
+	"github.com/Klear-project/Eiga/internal/database"
+	"github.com/Klear-project/Eiga/internal/plugin"
+	"github.com/Klear-project/Eiga/internal/progress"
+	"github.com/Klear-project/Eiga/internal/scanner"
+	"github.com/Klear-project/Eiga/internal/streaming"
 )
 
 const maxJSONBodyBytes = 1 << 20 // 1 MiB

@@ -13,10 +13,10 @@ import (
 	"syscall"
 	"time"
 
-	"eiga/internal/auth"
-	"eiga/internal/config"
-	"eiga/internal/database"
-	"eiga/internal/server"
+	"github.com/Klear-project/Eiga/internal/auth"
+	"github.com/Klear-project/Eiga/internal/config"
+	"github.com/Klear-project/Eiga/internal/database"
+	"github.com/Klear-project/Eiga/internal/server"
 )
 
 func main() {

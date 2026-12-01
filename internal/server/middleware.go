@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"eiga/internal/auth"
+	"github.com/Klear-project/Eiga/internal/auth"
 )
 
 const sessionCookieName = "eiga_session"
