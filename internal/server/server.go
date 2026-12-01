@@ -10,23 +10,25 @@ import (
 	"eiga/internal/database"
 	"eiga/internal/plugin"
 	"eiga/internal/scanner"
+	"eiga/internal/streaming"
 )
 
 const maxJSONBodyBytes = 1 << 20 // 1 MiB
 
 // Server handles HTTP API, streaming, and frontend requests.
 type Server struct {
-	Config  *config.Config
-	DB      *database.DB
-	Auth    *auth.Service
-	Scanner *scanner.Scanner
-	Plugins *plugin.Manager
-	Router  *http.ServeMux
+	Config    *config.Config
+	DB        *database.DB
+	Auth      *auth.Service
+	Scanner   *scanner.Scanner
+	Plugins   *plugin.Manager
+	Streaming *streaming.Handler
+	Router    *http.ServeMux
 
 	handler http.Handler
 }
 
-// NewServer creates a Server with auth, media, and plugin routes and middleware configured.
+// NewServer creates a Server with auth, media, plugin, and streaming routes configured.
 func NewServer(cfg *config.Config, db *database.DB, authService *auth.Service) *Server {
 	pluginsMgr := plugin.NewManager(cfg.ResolvePath(cfg.Plugins.Directory), cfg.Plugins.Enabled)
 	_ = pluginsMgr.LoadPlugins()
@@ -34,18 +36,23 @@ func NewServer(cfg *config.Config, db *database.DB, authService *auth.Service) *
 	sc := scanner.NewScanner(db, cfg.Libraries)
 	sc.SetHookDispatcher(pluginsMgr)
 
+	streamHandler := streaming.NewHandler(cfg, db, authService)
+
 	s := &Server{
-		Config:  cfg,
-		DB:      db,
-		Auth:    authService,
-		Scanner: sc,
-		Plugins: pluginsMgr,
-		Router:  http.NewServeMux(),
+		Config:    cfg,
+		DB:        db,
+		Auth:      authService,
+		Scanner:   sc,
+		Plugins:   pluginsMgr,
+		Streaming: streamHandler,
+		Router:    http.NewServeMux(),
 	}
 
 	s.registerAuthRoutes()
 	s.registerMediaRoutes()
 	s.registerPluginRoutes()
+	s.Router.HandleFunc("GET /media/{id}", s.Streaming.ServeMedia)
+	s.Router.HandleFunc("GET /media/{id}/subtitles/{sub_id}", s.Streaming.ServeSubtitle)
 	s.handler = s.chainMiddleware(s.Router)
 	return s
 }
