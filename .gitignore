@@ -3,7 +3,8 @@
 *.exe
 *.test
 
-# Runtime data
+# Runtime config & data
+config.toml
 data/
 Media/
 
