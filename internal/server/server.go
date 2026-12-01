@@ -8,30 +8,34 @@ import (
 	"eiga/internal/auth"
 	"eiga/internal/config"
 	"eiga/internal/database"
+	"eiga/internal/scanner"
 )
 
 const maxJSONBodyBytes = 1 << 20 // 1 MiB
 
 // Server handles HTTP API, streaming, and frontend requests.
 type Server struct {
-	Config *config.Config
-	DB     *database.DB
-	Auth   *auth.Service
-	Router *http.ServeMux
+	Config  *config.Config
+	DB      *database.DB
+	Auth    *auth.Service
+	Scanner *scanner.Scanner
+	Router  *http.ServeMux
 
 	handler http.Handler
 }
 
-// NewServer creates a Server with auth routes and middleware configured.
+// NewServer creates a Server with auth and media routes and middleware configured.
 func NewServer(cfg *config.Config, db *database.DB, authService *auth.Service) *Server {
 	s := &Server{
-		Config: cfg,
-		DB:     db,
-		Auth:   authService,
-		Router: http.NewServeMux(),
+		Config:  cfg,
+		DB:      db,
+		Auth:    authService,
+		Scanner: scanner.NewScanner(db, cfg.Libraries),
+		Router:  http.NewServeMux(),
 	}
 
 	s.registerAuthRoutes()
+	s.registerMediaRoutes()
 	s.handler = s.chainMiddleware(s.Router)
 	return s
 }
