@@ -26,25 +26,48 @@ Eiga puts a browser UI and HTML5 player in front of the movies, shows, anime, an
 
 ## Downloads
 
-Prebuilt archives with no CGo dependencies are published on [GitHub Releases](https://github.com/Klear-project/Eiga/releases/latest):
+Prebuilt archives and Linux distro packages (`.deb`, `.rpm`, and Arch Linux `.pkg.tar.zst`) with no CGo dependencies are published on [GitHub Releases](https://github.com/Klear-project/Eiga/releases/latest):
 
-| Platform | Architecture | Release target |
-| --- | --- | --- |
-| Linux (x86_64) | `amd64` | `linux-amd64` |
-| Linux (Raspberry Pi 3/4/5 64-bit, ARM servers) | `arm64` | `linux-arm64` |
-| Linux (Raspberry Pi 2/3/4 32-bit) | `armv7` | `linux-armv7` |
-| Linux (Raspberry Pi Zero / Pi 1) | `armv6` | `linux-armv6` |
-| Linux (32-bit x86 / RISC-V) | `386`, `riscv64` | `linux-386`, `linux-riscv64` |
-| macOS (Intel / Apple Silicon) | `amd64`, `arm64` | `darwin-amd64`, `darwin-arm64` |
-| Windows | `amd64`, `arm64` | `windows-amd64`, `windows-arm64` |
-| FreeBSD | `amd64` | `freebsd-amd64` |
+| Platform | Architecture | Release target | Packages |
+| --- | --- | --- | --- |
+| Linux (x86_64) | `amd64` | `linux-amd64` | `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst` |
+| Linux (Raspberry Pi 3/4/5 64-bit, ARM servers) | `arm64` | `linux-arm64` | `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst` |
+| Linux (Raspberry Pi 2/3/4 32-bit) | `armv7` | `linux-armv7` | `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst` |
+| Linux (Raspberry Pi Zero / Pi 1) | `armv6` | `linux-armv6` | `.tar.gz`, `.rpm`, `.pkg.tar.zst` |
+| Linux (32-bit x86 / RISC-V) | `386`, `riscv64` | `linux-386`, `linux-riscv64` | `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst` |
+| macOS (Intel / Apple Silicon) | `amd64`, `arm64` | `darwin-amd64`, `darwin-arm64` | `.tar.gz` |
+| Windows | `amd64`, `arm64` | `windows-amd64`, `windows-arm64` | `.zip` |
+| FreeBSD | `amd64` | `freebsd-amd64` | `.tar.gz` |
 
 Extract the archive and run `./eiga` (or `eiga.exe` on Windows). On first run, Eiga writes a default `config.toml` if one is missing, creates `./data` and `./plugins`, and starts listening on `http://localhost:8081`. Open that URL in a browser to create the initial administrator account.
+
+When installing a `.deb`, `.rpm`, or `.pkg.tar.zst` package, Eiga is placed at `/usr/bin/eiga` with a default config at `/etc/eiga/config.toml`, a `eiga` system user, `/var/lib/eiga` as its working directory, and a `eiga.service` systemd unit (`sudo systemctl enable --now eiga`).
 
 You can also install directly with Go:
 
 ```bash
 go install github.com/Klear-project/Eiga/cmd/eiga@latest
+```
+
+### Docker and Compose
+
+Multi-architecture images (`linux/amd64`, `linux/arm64`, `linux/arm/v7`) with FFmpeg bundled are published to GitHub Container Registry (`ghcr.io/klear-project/eiga`):
+
+```bash
+docker compose up -d
+```
+
+See [compose.yml](compose.yml). It exposes port `8081` and persists `./config`, `./data`, `./plugins`, and `./Media` under `/eiga` inside the container (running as UID/GID `1000:1000`).
+
+Or run directly with `docker run`:
+
+```bash
+docker run -d --name eiga -p 8081:8081 \
+  -v ./config:/eiga/config \
+  -v ./data:/eiga/data \
+  -v ./plugins:/eiga/plugins \
+  -v ./Media:/eiga/Media \
+  ghcr.io/klear-project/eiga:latest
 ```
 
 ## Development setup
