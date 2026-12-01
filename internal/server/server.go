@@ -58,6 +58,7 @@ func NewServer(cfg *config.Config, db *database.DB, authService *auth.Service) *
 	s.registerProgressRoutes()
 	s.Router.HandleFunc("GET /media/{id}", s.Streaming.ServeMedia)
 	s.Router.HandleFunc("GET /media/{id}/subtitles/{sub_id}", s.Streaming.ServeSubtitle)
+	s.registerStaticRoutes()
 	s.handler = s.chainMiddleware(s.Router)
 	return s
 }
