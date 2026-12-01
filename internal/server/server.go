@@ -9,6 +9,7 @@ import (
 	"eiga/internal/config"
 	"eiga/internal/database"
 	"eiga/internal/plugin"
+	"eiga/internal/progress"
 	"eiga/internal/scanner"
 	"eiga/internal/streaming"
 )
@@ -23,12 +24,13 @@ type Server struct {
 	Scanner   *scanner.Scanner
 	Plugins   *plugin.Manager
 	Streaming *streaming.Handler
+	Progress  *progress.Service
 	Router    *http.ServeMux
 
 	handler http.Handler
 }
 
-// NewServer creates a Server with auth, media, plugin, and streaming routes configured.
+// NewServer creates a Server with auth, media, plugin, progress, and streaming routes configured.
 func NewServer(cfg *config.Config, db *database.DB, authService *auth.Service) *Server {
 	pluginsMgr := plugin.NewManager(cfg.ResolvePath(cfg.Plugins.Directory), cfg.Plugins.Enabled)
 	_ = pluginsMgr.LoadPlugins()
@@ -37,6 +39,7 @@ func NewServer(cfg *config.Config, db *database.DB, authService *auth.Service) *
 	sc.SetHookDispatcher(pluginsMgr)
 
 	streamHandler := streaming.NewHandler(cfg, db, authService)
+	progressSvc := progress.NewService(db, pluginsMgr)
 
 	s := &Server{
 		Config:    cfg,
@@ -45,12 +48,14 @@ func NewServer(cfg *config.Config, db *database.DB, authService *auth.Service) *
 		Scanner:   sc,
 		Plugins:   pluginsMgr,
 		Streaming: streamHandler,
+		Progress:  progressSvc,
 		Router:    http.NewServeMux(),
 	}
 
 	s.registerAuthRoutes()
 	s.registerMediaRoutes()
 	s.registerPluginRoutes()
+	s.registerProgressRoutes()
 	s.Router.HandleFunc("GET /media/{id}", s.Streaming.ServeMedia)
 	s.Router.HandleFunc("GET /media/{id}/subtitles/{sub_id}", s.Streaming.ServeSubtitle)
 	s.handler = s.chainMiddleware(s.Router)
