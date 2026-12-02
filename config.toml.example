@@ -1,47 +1,20 @@
-# Eiga configuration template.
-# Copy to config.toml to customize, or run ./eiga once to auto-generate config.toml.
+# Eiga configuration
+# Copy this file to config.toml and update the paths for your media libraries.
 
 [server]
-address = ":8081"
-public_url = "" # Set to your LAN or HTTPS URL when casting (e.g. "http://192.168.1.50:8081")
-
-[database]
-path = "./data/eiga.db"
-
-[libraries.movies]
-enabled = true
-name = "Movies"
-type = "movies"
-path = "./Media/Movies"
-
-[libraries.tv]
-enabled = true
-name = "TV Shows"
-type = "shows"
-path = "./Media/TV Shows"
-
-[libraries.anime]
-enabled = true
-name = "Anime"
-type = "shows"
-path = "./Media/Anime"
-
-[libraries.home]
-enabled = true
-name = "Home Videos"
-type = "videos"
-path = "./Media/Home Videos"
+# Address and port to listen on (e.g. ":8082" or "127.0.0.1:8082")
+address = ":8082"
 
 [media]
-cache_path = "./data/cache"
-max_cache_gb = 10
-download_enabled = true
-scan_interval_seconds = 300
-token_secret = "" # Leave empty for a random per-run key, or set one to keep tokens valid across restarts
+# Shared root folder containing Movies/, TV Shows/, Anime/, and Videos/ subfolders:
+root = "./Media"
 
-[casting]
-enabled = true
+# Optional per-category overrides (uncomment any you want to point elsewhere):
+# movies = "D:/Media/Movies"
+# tv = "D:/Media/TV Shows"
+# anime = "D:/Media/Anime"
+# videos = "D:/Media/Videos"
 
-[plugins]
-enabled = true
-directory = "./plugins"
+[database]
+# Path to the SQLite database file (created automatically on first run)
+path = "./data/eiga.db"

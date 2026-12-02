@@ -1,200 +1,119 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"flag"
-	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"os"
-	"os/signal"
-	"syscall"
-	"time"
+	"path/filepath"
 
-	"github.com/Klear-project/Eiga/internal/auth"
-	"github.com/Klear-project/Eiga/internal/config"
-	"github.com/Klear-project/Eiga/internal/database"
-	"github.com/Klear-project/Eiga/internal/server"
+	"github.com/BurntSushi/toml"
+
+	"eiga/internal/auth"
+	"eiga/internal/library"
+	"eiga/internal/server"
 )
 
+type Config struct {
+	Server   ServerConfig   `toml:"server"`
+	Media    MediaConfig    `toml:"media"`
+	Database DatabaseConfig `toml:"database"`
+}
+
+type ServerConfig struct {
+	Address string `toml:"address"`
+}
+
+type MediaConfig struct {
+	Root   string `toml:"root"`
+	Movies string `toml:"movies"`
+	TV     string `toml:"tv"`
+	Anime  string `toml:"anime"`
+	Videos string `toml:"videos"`
+}
+
+type DatabaseConfig struct {
+	Path string `toml:"path"`
+}
+
 func main() {
-	configPath := flag.String("config", "config.toml", "Path to TOML configuration file")
-	addrOverride := flag.String("addr", "", "Override HTTP listen address (e.g. :8081)")
+	configPath := flag.String("config", "config.toml", "configuration file")
+	mediaOverride := flag.String("media", "", "override shared media root")
+	moviesOverride := flag.String("movies", "", "override movies directory")
+	tvOverride := flag.String("tv", "", "override TV shows directory")
+	animeOverride := flag.String("anime", "", "override anime directory")
+	videosOverride := flag.String("videos", "", "override general videos directory")
+	addrOverride := flag.String("addr", "", "override listen address")
+	dbOverride := flag.String("db", "", "override SQLite database path")
 	flag.Parse()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	if err := run(ctx, *configPath, *addrOverride, nil); err != nil {
-		log.Fatalf("eiga error: %v", err)
+	cfg := Config{
+		Server:   ServerConfig{Address: ":8082"},
+		Media:    MediaConfig{Root: "./Media"},
+		Database: DatabaseConfig{Path: "./data/eiga.db"},
 	}
-}
-
-func run(ctx context.Context, configPath, addrOverride string, readyCh chan<- string) error {
-	if _, err := os.Stat(configPath); errors.Is(err, os.ErrNotExist) {
-		if err := config.SaveDefault(configPath); err != nil {
-			return fmt.Errorf("create default config: %w", err)
+	if _, err := os.Stat(*configPath); err == nil {
+		if _, err := toml.DecodeFile(*configPath, &cfg); err != nil {
+			log.Fatalf("failed to read config %q: %v", *configPath, err)
 		}
-		log.Printf("Generated default configuration at %s", configPath)
-	} else if err != nil {
-		return fmt.Errorf("check config file: %w", err)
+	} else if !os.IsNotExist(err) {
+		log.Fatalf("cannot access config %q: %v", *configPath, err)
 	}
 
-	cfg, err := config.Load(configPath)
+	if *mediaOverride != "" {
+		cfg.Media.Root = *mediaOverride
+	}
+	if *moviesOverride != "" {
+		cfg.Media.Movies = *moviesOverride
+	}
+	if *tvOverride != "" {
+		cfg.Media.TV = *tvOverride
+	}
+	if *animeOverride != "" {
+		cfg.Media.Anime = *animeOverride
+	}
+	if *videosOverride != "" {
+		cfg.Media.Videos = *videosOverride
+	}
+	if *addrOverride != "" {
+		cfg.Server.Address = *addrOverride
+	}
+	if *dbOverride != "" {
+		cfg.Database.Path = *dbOverride
+	}
+
+	roots, err := library.ResolveRoots(cfg.Media.Root, map[string]string{
+		library.CategoryMovies: cfg.Media.Movies,
+		library.CategoryTV:     cfg.Media.TV,
+		library.CategoryAnime:  cfg.Media.Anime,
+		library.CategoryVideos: cfg.Media.Videos,
+	})
 	if err != nil {
-		return fmt.Errorf("load config: %w", err)
+		log.Fatalf("media libraries: %v", err)
 	}
 
-	if addrOverride != "" {
-		cfg.Server.Address = addrOverride
-	}
-	if cfg.Server.Address == "" {
-		cfg.Server.Address = ":8081"
-	}
-
-	if cfg.Plugins.Enabled && cfg.Plugins.Directory != "" {
-		if err := os.MkdirAll(cfg.ResolvePath(cfg.Plugins.Directory), 0755); err != nil {
-			log.Printf("warning: failed to create plugins directory: %v", err)
-		}
-	}
-
-	db, err := database.Open(cfg.ResolvePath(cfg.Database.Path))
+	lib, err := library.Scan(roots)
 	if err != nil {
-		return fmt.Errorf("open database: %w", err)
-	}
-	defer db.Close()
-
-	for id, lib := range cfg.Libraries {
-		if !lib.Enabled {
-			continue
-		}
-		resolved := cfg.ResolvePath(lib.Path)
-		info, statErr := os.Stat(resolved)
-		if statErr != nil || !info.IsDir() {
-			log.Printf("warning: library %q path %q is not accessible (%v)", id, resolved, statErr)
-		}
+		log.Fatalf("failed to scan media libraries: %v", err)
 	}
 
-	authSvc := auth.NewService(db, cfg.Media.TokenSecret)
-	srv := server.NewServer(cfg, db, authSvc)
-
-	ln, err := net.Listen("tcp", cfg.Server.Address)
+	dbPath, err := filepath.Abs(cfg.Database.Path)
 	if err != nil {
-		return fmt.Errorf("listen %s: %w", cfg.Server.Address, err)
+		log.Fatal(err)
 	}
-	defer ln.Close()
-
-	httpServer := &http.Server{
-		Handler:           srv,
-		ReadHeaderTimeout: 10 * time.Second,
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
+		log.Fatalf("create database directory: %v", err)
 	}
-
-	// Start initial and periodic library scanning without blocking startup.
-	scanDone := make(chan struct{})
-	go func() {
-		defer close(scanDone)
-		_ = srv.Scanner.ScanAll()
-
-		if cfg.Media.ScanIntervalSeconds <= 0 {
-			return
-		}
-		ticker := time.NewTicker(time.Duration(cfg.Media.ScanIntervalSeconds) * time.Second)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				_ = srv.Scanner.ScanAll()
-			}
-		}
-	}()
-
-	displayURL := formatListenURL(ln.Addr())
-	fmt.Printf("================================================\n")
-	fmt.Printf("  Eiga — Your media. Your space.\n")
-	fmt.Printf("  Listening on %s\n", displayURL)
-	if lanIP := detectLANIP(); lanIP != "" {
-		if tcpAddr, ok := ln.Addr().(*net.TCPAddr); ok {
-			fmt.Printf("  Network URL:  http://%s:%d\n", lanIP, tcpAddr.Port)
-		}
-	}
-	fmt.Printf("================================================\n")
-
-	if readyCh != nil {
-		readyCh <- displayURL
-	}
-
-	serveErrCh := make(chan error, 1)
-	go func() {
-		if err := httpServer.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serveErrCh <- err
-		}
-		close(serveErrCh)
-	}()
-
-	select {
-	case err := <-serveErrCh:
-		return err
-	case <-ctx.Done():
-	}
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if err := httpServer.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("graceful shutdown: %w", err)
-	}
-	<-scanDone
-	return nil
-}
-
-func formatListenURL(addr net.Addr) string {
-	tcpAddr, ok := addr.(*net.TCPAddr)
-	if !ok {
-		return "http://" + addr.String()
-	}
-	host := "localhost"
-	if tcpAddr.IP != nil && !tcpAddr.IP.IsUnspecified() {
-		host = tcpAddr.IP.String()
-		if tcpAddr.IP.To4() == nil {
-			host = "[" + host + "]"
-		}
-	}
-	return fmt.Sprintf("http://%s:%d", host, tcpAddr.Port)
-}
-
-func detectLANIP() string {
-	ifaces, err := net.Interfaces()
+	store, err := auth.Open(dbPath)
 	if err != nil {
-		return ""
+		log.Fatalf("open database %q: %v", dbPath, err)
 	}
-	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, a := range addrs {
-			var ip net.IP
-			switch v := a.(type) {
-			case *net.IPNet:
-				ip = v.IP
-			case *net.IPAddr:
-				ip = v.IP
-			}
-			if ip == nil || ip.IsLoopback() {
-				continue
-			}
-			if ip4 := ip.To4(); ip4 != nil {
-				return ip4.String()
-			}
-		}
-	}
-	return ""
+	defer store.Close()
+
+	cacheDir := filepath.Join(filepath.Dir(dbPath), "remux-cache")
+	s := server.New(lib, roots, cacheDir, store)
+	log.Printf("Eiga listening on http://localhost%s", cfg.Server.Address)
+	log.Printf("Libraries: movies=%d tv=%d anime=%d videos=%d", len(lib.Movies), len(lib.TV), len(lib.Anime), len(lib.Videos))
+	log.Printf("SQLite database: %s", dbPath)
+	log.Fatal(http.ListenAndServe(cfg.Server.Address, s))
 }

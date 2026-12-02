@@ -1,12 +1,24 @@
-# Binaries
-/eiga
+# Compiled binaries
+eiga
+eiga.exe
 *.exe
-*.test
 
-# Runtime config & data
+# Local configuration
 config.toml
-data/
-Media/
+config.*.toml
 
-# Internal scratch & tooling
-.superpowers/
+# Runtime database & caches
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Local media
+Media/
+test-media/
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

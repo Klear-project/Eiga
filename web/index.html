@@ -1,38 +1,39 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Eiga</title>
-  <link rel="stylesheet" href="/css/style.css">
-  <link rel="stylesheet" href="/css/player.css">
-  <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1" async></script>
+  <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="css/watch.css">
+  <link rel="stylesheet" href="css/premium.css">
 </head>
 <body>
-  <div id="shell">
-    <header id="navbar" class="navbar hidden">
-      <div class="nav-left">
-        <a href="#/" class="brand">
-          <span class="brand-mark">&#9654;</span>
-          <span class="brand-name">Eiga</span>
-        </a>
-        <nav id="nav-libraries" class="nav-links"></nav>
-      </div>
-      <div class="nav-right">
-        <div id="nav-plugin-items" class="nav-plugin-items"></div>
-        <a href="#/search" class="nav-icon-btn" title="Search" aria-label="Search">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="11" cy="11" r="7"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-        </a>
-        <a href="#/profile" id="nav-profile" class="nav-profile-btn">Account</a>
-      </div>
-    </header>
+  <header class="topbar">
+    <a class="brand" href="#/">EIGA</a>
+    <nav>
+      <a href="#/">Home</a>
+      <a href="#/movies">Movies</a>
+      <a href="#/tv">TV Shows</a>
+      <a href="#/anime">Anime</a>
+      <a href="#/videos">Videos</a>
+    </nav>
+    <div class="actions">
+      <button id="searchBtn" aria-label="Search">⌕</button>
+      <button id="profileBtn" aria-label="Profile">◉</button>
+    </div>
+  </header>
 
-    <main id="app" class="app-main"></main>
+  <main id="app"></main>
+
+  <div id="searchOverlay" class="overlay hidden">
+    <div class="searchbox">
+      <input id="searchInput" placeholder="Search movies, TV shows, anime, videos..." autofocus>
+      <button id="closeSearch">×</button>
+      <div id="searchResults"></div>
+    </div>
   </div>
 
-  <script type="module" src="/js/app.js"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>
