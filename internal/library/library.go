@@ -54,10 +54,19 @@ type Season struct {
 }
 
 type Media struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Number int    `json:"number"`
-	Path   string `json:"path"`
+	ID        string     `json:"id"`
+	Title     string     `json:"title"`
+	Number    int        `json:"number"`
+	Path      string     `json:"path"`
+	Subtitles []Subtitle `json:"subtitles,omitempty"`
+}
+
+type Subtitle struct {
+	ID       string `json:"id"`
+	Language string `json:"language"`
+	Label    string `json:"label"`
+	Format   string `json:"format"`
+	Path     string `json:"path"`
 }
 
 type Special struct {
@@ -113,6 +122,9 @@ func ResolveRoots(mediaRoot string, overrides map[string]string) (map[string]str
 			return nil, err
 		}
 		info, err := os.Stat(absPath)
+		if os.IsNotExist(err) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -122,9 +134,7 @@ func ResolveRoots(mediaRoot string, overrides map[string]string) (map[string]str
 		roots[cat] = absPath
 	}
 
-	if !hasRoot && len(roots) == 0 {
-		return nil, errors.New("no valid media directories found")
-	}
+	_ = hasRoot
 	return roots, nil
 }
 
@@ -144,6 +154,12 @@ func matchCategoryDir(name string) (string, bool) {
 }
 
 func Scan(roots map[string]string) (Library, error) {
+	return ScanWithCache(roots, "")
+}
+
+// ScanWithCache scans all configured category roots and also attaches cached
+// subtitles from subCacheDir when present.
+func ScanWithCache(roots map[string]string, subCacheDir string) (Library, error) {
 	lib := Library{
 		Movies: []Item{},
 		TV:     []Item{},
@@ -152,28 +168,28 @@ func Scan(roots map[string]string) (Library, error) {
 	}
 
 	if dir := roots[CategoryMovies]; dir != "" {
-		items, err := scanCollection(dir, CategoryMovies, false)
+		items, err := scanCollection(dir, CategoryMovies, false, subCacheDir)
 		if err != nil {
 			return Library{}, err
 		}
 		lib.Movies = items
 	}
 	if dir := roots[CategoryTV]; dir != "" {
-		items, err := scanSeries(dir, CategoryTV)
+		items, err := scanSeries(dir, CategoryTV, subCacheDir)
 		if err != nil {
 			return Library{}, err
 		}
 		lib.TV = items
 	}
 	if dir := roots[CategoryAnime]; dir != "" {
-		items, err := scanSeries(dir, CategoryAnime)
+		items, err := scanSeries(dir, CategoryAnime, subCacheDir)
 		if err != nil {
 			return Library{}, err
 		}
 		lib.Anime = items
 	}
 	if dir := roots[CategoryVideos]; dir != "" {
-		items, err := scanCollection(dir, CategoryVideos, true)
+		items, err := scanCollection(dir, CategoryVideos, true, subCacheDir)
 		if err != nil {
 			return Library{}, err
 		}
@@ -192,7 +208,7 @@ func (l Library) AllItems() []Item {
 	return out
 }
 
-func scanCollection(root, category string, recursiveSubdirs bool) ([]Item, error) {
+func scanCollection(root, category string, recursiveSubdirs bool, subCacheDir string) ([]Item, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, err
@@ -204,9 +220,9 @@ func scanCollection(root, category string, recursiveSubdirs bool) ([]Item, error
 			dir := filepath.Join(root, e.Name())
 			var videos []Media
 			if recursiveSubdirs {
-				videos = scanMediaRecursive(dir, root, category)
+				videos = scanMediaRecursive(dir, root, category, subCacheDir)
 			} else {
-				videos = scanMedia(dir, root, category)
+				videos = scanMedia(dir, root, category, subCacheDir)
 			}
 			if len(videos) == 0 {
 				continue
@@ -226,6 +242,7 @@ func scanCollection(root, category string, recursiveSubdirs bool) ([]Item, error
 		if !videoExt[ext] {
 			continue
 		}
+		fullPath := filepath.Join(root, e.Name())
 		title := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
 		rel := category + "/" + e.Name()
 		poster := artwork(root, title, root, category)
@@ -241,10 +258,11 @@ func scanCollection(root, category string, recursiveSubdirs bool) ([]Item, error
 			Poster:   poster,
 			Backdrop: backdrop,
 			Videos: []Media{{
-				ID:     rel,
-				Title:  title,
-				Number: 1,
-				Path:   rel,
+				ID:        rel,
+				Title:     title,
+				Number:    1,
+				Path:      rel,
+				Subtitles: discoverSubtitles(fullPath, root, category, rel, subCacheDir),
 			}},
 		})
 	}
@@ -253,7 +271,7 @@ func scanCollection(root, category string, recursiveSubdirs bool) ([]Item, error
 	return out, nil
 }
 
-func scanSeries(root, category string) ([]Item, error) {
+func scanSeries(root, category, subCacheDir string) ([]Item, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, err
@@ -290,19 +308,19 @@ func scanSeries(root, category string) ([]Item, error) {
 			dir := filepath.Join(showDir, c.Name())
 			switch strings.ToLower(c.Name()) {
 			case "movies":
-				item.Movies = scanMedia(dir, root, category)
+				item.Movies = scanMedia(dir, root, category, subCacheDir)
 			case "ova":
-				item.OVA = scanMedia(dir, root, category)
+				item.OVA = scanMedia(dir, root, category, subCacheDir)
 			case "specials":
-				item.Specials = scanSpecials(dir, root, category)
+				item.Specials = scanSpecials(dir, root, category, subCacheDir)
 			default:
 				if n, ok := seasonNumber(c.Name()); ok {
-					seasonMap[n] = append(seasonMap[n], scanMedia(dir, root, category)...)
+					seasonMap[n] = append(seasonMap[n], scanMedia(dir, root, category, subCacheDir)...)
 				}
 			}
 		}
 
-		if direct := scanMedia(showDir, root, category); len(direct) > 0 {
+		if direct := scanMedia(showDir, root, category, subCacheDir); len(direct) > 0 {
 			seasonMap[1] = append(seasonMap[1], direct...)
 		}
 
@@ -358,7 +376,7 @@ func seasonNumber(name string) (int, bool) {
 	return n, err == nil
 }
 
-func scanSpecials(dir, root, category string) []Special {
+func scanSpecials(dir, root, category, subCacheDir string) []Special {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -380,11 +398,11 @@ func scanSpecials(dir, root, category string) []Special {
 			Title:    e.Name(),
 			Poster:   artwork(specialDir, "poster", root, category),
 			Backdrop: artwork(specialDir, "backdrop", root, category),
-			Episodes: scanMedia(specialDir, root, category),
+			Episodes: scanMedia(specialDir, root, category, subCacheDir),
 		})
 	}
 
-	direct := scanMedia(dir, root, category)
+	direct := scanMedia(dir, root, category, subCacheDir)
 	if len(direct) > 0 {
 		title := direct[0].Title
 		if len(direct) > 1 {
@@ -406,7 +424,7 @@ func scanSpecials(dir, root, category string) []Special {
 	return out
 }
 
-func scanMedia(dir, root, category string) []Media {
+func scanMedia(dir, root, category, subCacheDir string) []Media {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -427,13 +445,18 @@ func scanMedia(dir, root, category string) []Media {
 		}
 		mediaPath := category + "/" + filepath.ToSlash(rel)
 		title := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
-		out = append(out, Media{ID: mediaPath, Title: title, Path: mediaPath})
+		out = append(out, Media{
+			ID:        mediaPath,
+			Title:     title,
+			Path:      mediaPath,
+			Subtitles: discoverSubtitles(fullPath, root, category, mediaPath, subCacheDir),
+		})
 	}
 	sortAndNumberMedia(out)
 	return out
 }
 
-func scanMediaRecursive(dir, root, category string) []Media {
+func scanMediaRecursive(dir, root, category, subCacheDir string) []Media {
 	var out []Media
 	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -449,7 +472,12 @@ func scanMediaRecursive(dir, root, category string) []Media {
 		}
 		mediaPath := category + "/" + filepath.ToSlash(rel)
 		title := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
-		out = append(out, Media{ID: mediaPath, Title: title, Path: mediaPath})
+		out = append(out, Media{
+			ID:        mediaPath,
+			Title:     title,
+			Path:      mediaPath,
+			Subtitles: discoverSubtitles(path, root, category, mediaPath, subCacheDir),
+		})
 		return nil
 	})
 	sortAndNumberMedia(out)

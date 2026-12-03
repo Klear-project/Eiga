@@ -1,20 +1,61 @@
-# Eiga configuration
-# Copy this file to config.toml and update the paths for your media libraries.
+# Eiga configuration template.
+# Copy to config.toml to customize, or run ./eiga once to auto-generate config.toml.
 
 [server]
 # Address and port to listen on (e.g. ":8082" or "127.0.0.1:8082")
 address = ":8082"
+# Set to your LAN or HTTPS URL when casting (e.g. "http://192.168.1.50:8082")
+public_url = ""
+
+[database]
+# Path to the SQLite database file (created automatically on first run)
+path = "./data/eiga.db"
 
 [media]
 # Shared root folder containing Movies/, TV Shows/, Anime/, and Videos/ subfolders:
 root = "./Media"
 
 # Optional per-category overrides (uncomment any you want to point elsewhere):
-# movies = "D:/Media/Movies"
-# tv = "D:/Media/TV Shows"
-# anime = "D:/Media/Anime"
-# videos = "D:/Media/Videos"
+# movies = "/path/to/Movies"
+# tv = "/path/to/TV Shows"
+# anime = "/path/to/Anime"
+# videos = "/path/to/Videos"
 
-[database]
-# Path to the SQLite database file (created automatically on first run)
-path = "./data/eiga.db"
+cache_path = "./data/remux-cache"
+max_cache_gb = 10
+scan_interval_seconds = 300
+download_enabled = true
+
+[auth]
+# Allow self-registration after the initial admin account has been created
+allow_registration = false
+# Leave empty for a random per-run key, or set a secret to keep stream tokens valid across restarts
+token_secret = ""
+
+[casting]
+enabled = true
+
+[plugins]
+enabled = true
+directory = "./plugins"
+
+[subtitles]
+# Fallback directory when media directories are read-only
+cache_path = "./data/subtitles"
+default_languages = ["en"]
+
+[subtitles.opensubtitles]
+# Required for OpenSubtitles search & download (https://www.opensubtitles.com/consumers)
+# Can also be set via EIGA_OPENSUBTITLES_API_KEY
+api_key = ""
+# Required by OpenSubtitles API (format: "<AppName> v<Version>")
+user_agent = "Eiga v1.0"
+# Optional OpenSubtitles.com account credentials (required by POST /download for Bearer JWT)
+# Can also be set via EIGA_OPENSUBTITLES_USERNAME and EIGA_OPENSUBTITLES_PASSWORD
+username = ""
+password = ""
+
+[subtitles.subsource]
+# Required for SubSource search & download (https://subsource.net/api-docs)
+# Can also be set via EIGA_SUBSOURCE_API_KEY
+api_key = ""

@@ -80,3 +80,93 @@ func TestScanAllCategories(t *testing.T) {
 		t.Fatalf("expected 2 video entries, got %d", len(lib.Videos))
 	}
 }
+
+func TestScanSubtitlesAndMissingRoots(t *testing.T) {
+	// Missing media root starts cleanly with empty library instead of erroring.
+	mgr, err := NewManager(filepath.Join(t.TempDir(), "does-not-exist"), nil)
+	if err != nil {
+		t.Fatalf("NewManager with missing root failed: %v", err)
+	}
+	if len(mgr.Get().AllItems()) != 0 {
+		t.Fatalf("expected empty library for missing root")
+	}
+
+	root := t.TempDir()
+	touch(t, filepath.Join(root, "Movies", "Inception", "Inception.mp4"))
+	touch(t, filepath.Join(root, "Movies", "Inception", "Inception.en.srt"))
+	touch(t, filepath.Join(root, "Movies", "Inception", "Inception.vtt"))
+
+	mgr, err = NewManager(root, nil)
+	if err != nil {
+		t.Fatalf("NewManager failed: %v", err)
+	}
+	lib := mgr.Get()
+	if len(lib.Movies) != 1 || len(lib.Movies[0].Videos) != 1 {
+		t.Fatalf("unexpected movies: %+v", lib.Movies)
+	}
+	subs := lib.Movies[0].Videos[0].Subtitles
+	if len(subs) != 2 {
+		t.Fatalf("expected 2 subtitles, got %d (%+v)", len(subs), subs)
+	}
+	if subs[0].Language != "en" || subs[0].Label != "English" || subs[0].Format != "srt" {
+		t.Fatalf("unexpected first subtitle: %+v", subs[0])
+	}
+	if subs[1].Language != "und" || subs[1].Format != "vtt" {
+		t.Fatalf("unexpected second subtitle: %+v", subs[1])
+	}
+
+	// Add a second movie and verify Rescan picks it up.
+	touch(t, filepath.Join(root, "Movies", "Arrival.mkv"))
+	lib, err = mgr.Rescan()
+	if err != nil {
+		t.Fatalf("Rescan failed: %v", err)
+	}
+	if len(lib.Movies) != 2 {
+		t.Fatalf("expected 2 movies after Rescan, got %d", len(lib.Movies))
+	}
+}
+
+func TestSaveSubtitle_SidecarAndCacheFallback(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "Media")
+	cacheDir := filepath.Join(tmp, "sub-cache")
+	videoPath := filepath.Join(root, "Movies", "Matrix.mp4")
+	touch(t, videoPath)
+
+	mgr, err := NewManagerWithCache(root, nil, cacheDir)
+	if err != nil {
+		t.Fatalf("NewManagerWithCache: %v", err)
+	}
+
+	// 1. Writable media dir saves sidecar next to video.
+	sub, usedCache, err := SaveSubtitle(videoPath, "movies/Matrix.mp4", cacheDir, "en", "srt", []byte("1\n00:00:01,000 --> 00:00:02,000\nHi\n"))
+	if err != nil {
+		t.Fatalf("SaveSubtitle sidecar: %v", err)
+	}
+	if usedCache || sub.Path != "movies/Matrix.en.srt" {
+		t.Fatalf("expected sidecar movies/Matrix.en.srt, got usedCache=%v sub=%+v", usedCache, sub)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Movies", "Matrix.en.srt")); err != nil {
+		t.Fatalf("expected sidecar file on disk: %v", err)
+	}
+
+	// 2. Unwritable video dir falls back to subCacheDir and is picked up by Rescan.
+	holderFile := filepath.Join(tmp, "not-a-dir")
+	touch(t, holderFile)
+	fakeUnwritableVideo := filepath.Join(holderFile, "Matrix.mp4") // parent is a regular file, cannot create temp file there
+	sub2, usedCache2, err := SaveSubtitle(fakeUnwritableVideo, "movies/Matrix.mp4", cacheDir, "ja", "vtt", []byte("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nKonnichiwa\n"))
+	if err != nil {
+		t.Fatalf("SaveSubtitle cache fallback: %v", err)
+	}
+	if !usedCache2 || filepath.Dir(sub2.Path) != "subcache/"+MediaHash("movies/Matrix.mp4") {
+		t.Fatalf("expected subcache fallback, got usedCache=%v sub=%+v", usedCache2, sub2)
+	}
+
+	lib, err := mgr.Rescan()
+	if err != nil {
+		t.Fatalf("Rescan: %v", err)
+	}
+	if len(lib.Movies) != 1 || len(lib.Movies[0].Videos[0].Subtitles) != 2 {
+		t.Fatalf("expected both sidecar and cached subtitles after Rescan, got %+v", lib.Movies)
+	}
+}

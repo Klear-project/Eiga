@@ -3,6 +3,8 @@ package streaming
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,7 +37,8 @@ type Remuxer struct {
 	FFmpegPath    string
 	FFprobePath   string
 
-	mu sync.Mutex
+	mu          sync.Mutex
+	directOK    map[string]bool
 }
 
 // NewRemuxer creates a Remuxer configured from MediaConfig and environment overrides.
@@ -57,6 +60,7 @@ func NewRemuxer(cfg *config.MediaConfig) *Remuxer {
 		MaxCacheBytes: maxBytes,
 		FFmpegPath:    findExecutable([]string{"EIGA_FFMPEG"}, "ffmpeg"),
 		FFprobePath:   findExecutable([]string{"EIGA_FFPROBE"}, "ffprobe"),
+		directOK:      make(map[string]bool),
 	}
 }
 
@@ -120,10 +124,49 @@ func (r *Remuxer) NeedsRemux(filePath string) (bool, error) {
 	return out.Format.FormatName != "", nil
 }
 
+// EnsureBrowserMP4 returns a browser-playable path for filePath.
+// For .mp4 files (or when forceRemux is true), it inspects the container with
+// ffprobe and lazily remuxes non-browser containers (such as MPEG-TS) into the
+// LRU-managed cache. If ffprobe is unavailable and forceRemux is false, the
+// original file is served directly.
+func (r *Remuxer) EnsureBrowserMP4(filePath string, forceRemux bool) (string, error) {
+	if !forceRemux && !strings.EqualFold(filepath.Ext(filePath), ".mp4") {
+		return filePath, nil
+	}
+
+	r.mu.Lock()
+	ok := r.directOK != nil && r.directOK[filePath]
+	r.mu.Unlock()
+	if ok {
+		return filePath, nil
+	}
+
+	needs, err := r.NeedsRemux(filePath)
+	if err != nil {
+		if !forceRemux {
+			return filePath, nil
+		}
+		return "", err
+	}
+	if !needs {
+		r.mu.Lock()
+		if r.directOK == nil {
+			r.directOK = make(map[string]bool)
+		}
+		r.directOK[filePath] = true
+		r.mu.Unlock()
+		return filePath, nil
+	}
+
+	sum := sha256.Sum256([]byte(filePath))
+	cacheKey := hex.EncodeToString(sum[:])
+	return r.Remux(filePath, cacheKey)
+}
+
 // Remux remuxes filePath into a faststart MP4 in CachePath without re-encoding
 // and enforces LRU cache eviction.
 func (r *Remuxer) Remux(filePath, mediaID string) (string, error) {
-	if isInvalidID(mediaID) {
+	if mediaID == "" || strings.ContainsAny(mediaID, "/\\") || strings.Contains(mediaID, "..") {
 		return "", fmt.Errorf("invalid media id")
 	}
 	if r.FFmpegPath == "" {

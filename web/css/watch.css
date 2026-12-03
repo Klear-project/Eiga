@@ -6,4 +6,10 @@
 .watch-actions .btn[disabled]{cursor:not-allowed;opacity:.45}
 .watch-actions .icon-button{display:inline-flex;align-items:center;justify-content:center;width:44px;padding:0}
 .icon-button svg{width:20px;height:20px}
+.sub-modal-row{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.sub-modal-row input,.sub-modal-row select{background:#090a0d;border:1px solid #30343d;color:inherit;border-radius:8px;padding:10px 12px;font:inherit}
+.sub-modal-row input{flex:1 1 200px}
+.sub-result{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #20232a}
+.sub-result-meta{min-width:0;flex:1}
+.sub-result-title{font-weight:600;word-break:break-word}
 @media(max-width:700px){.watch-page{padding:22px 4% 40px}.watch-header{display:block}.watch-header .muted{margin-top:10px}.watch-video{min-height:220px;max-height:none}.watch-actions .btn{flex:1 1 auto;text-align:center}}

@@ -25,16 +25,16 @@ func TestStaticServing_SPAAndAssets(t *testing.T) {
 		t.Errorf("GET / missing <title>Eiga</title>")
 	}
 
-	// 2. GET /css/style.css returns CSS
-	req = httptest.NewRequest(http.MethodGet, "/css/style.css", nil)
+	// 2. GET /css/main.css returns CSS
+	req = httptest.NewRequest(http.MethodGet, "/css/main.css", nil)
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /css/style.css expected 200, got %d", rec.Code)
+		t.Fatalf("GET /css/main.css expected 200, got %d", rec.Code)
 	}
 	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/css") {
-		t.Errorf("GET /css/style.css expected text/css, got %q", ct)
+		t.Errorf("GET /css/main.css expected text/css, got %q", ct)
 	}
 
 	// 3. Unmatched non-API path falls back to index.html

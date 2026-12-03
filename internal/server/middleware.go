@@ -11,20 +11,26 @@ import (
 	"github.com/Klear-project/Eiga/internal/auth"
 )
 
-const sessionCookieName = "eiga_session"
-
 type contextKey string
 
 const userContextKey contextKey = "eiga_user"
 
 // UserFromContext returns the authenticated user stored in ctx, if any.
-func UserFromContext(ctx context.Context) (*auth.User, bool) {
-	u, ok := ctx.Value(userContextKey).(*auth.User)
-	return u, ok && u != nil
+func UserFromContext(ctx context.Context) (auth.User, bool) {
+	u, ok := ctx.Value(userContextKey).(auth.User)
+	return u, ok && u.ID > 0
 }
 
 func (s *Server) chainMiddleware(next http.Handler) http.Handler {
-	return s.recovererMiddleware(s.loggerMiddleware(s.pathTraversalGuard(s.csrfMiddleware(next))))
+	return s.recovererMiddleware(s.securityHeadersMiddleware(s.loggerMiddleware(s.pathTraversalGuard(s.csrfMiddleware(next)))))
+}
+
+func (s *Server) securityHeadersMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) pathTraversalGuard(next http.Handler) http.Handler {
@@ -41,7 +47,6 @@ func containsTraversal(p string) bool {
 	if p == "" {
 		return false
 	}
-	// Check path part before query string
 	if idx := strings.IndexByte(p, '?'); idx >= 0 {
 		p = p[:idx]
 	}
@@ -87,14 +92,12 @@ func (s *Server) csrfMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// Reject explicit cross-site requests from modern browsers.
 		secFetchSite := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
 		if secFetchSite != "" && secFetchSite != "same-origin" && secFetchSite != "none" {
 			writeError(w, http.StatusForbidden, "cross-site request blocked")
 			return
 		}
 
-		// Require custom header or same-origin Sec-Fetch-Site for state-changing requests.
 		if r.Header.Get("X-Requested-With") == "" && secFetchSite != "same-origin" {
 			writeError(w, http.StatusForbidden, "missing CSRF protection header")
 			return
@@ -107,48 +110,14 @@ func (s *Server) csrfMiddleware(next http.Handler) http.Handler {
 // RequireAuth wraps a handler and enforces an authenticated session cookie.
 func (s *Server) RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(sessionCookieName)
-		if err != nil || cookie.Value == "" {
+		u, ok := s.Store.UserFromRequest(r)
+		if !ok {
 			writeError(w, http.StatusUnauthorized, "authentication required")
 			return
 		}
-
-		user, err := s.Auth.ValidateSession(cookie.Value)
-		if err != nil {
-			writeError(w, http.StatusUnauthorized, "invalid or expired session")
-			return
-		}
-
-		ctx := context.WithValue(r.Context(), userContextKey, user)
+		ctx := context.WithValue(r.Context(), userContextKey, u)
 		next(w, r.WithContext(ctx))
 	}
-}
-
-// SetSessionCookie sets the HttpOnly session cookie on the response.
-func SetSessionCookie(w http.ResponseWriter, token string, expires time.Time, isSecure bool) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
-		Value:    token,
-		Path:     "/",
-		Expires:  expires,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   isSecure,
-	})
-}
-
-// ClearSessionCookie expires the session cookie immediately.
-func ClearSessionCookie(w http.ResponseWriter, isSecure bool) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		Expires:  time.Unix(0, 0).UTC(),
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   isSecure,
-	})
 }
 
 func isRequestSecure(r *http.Request) bool {

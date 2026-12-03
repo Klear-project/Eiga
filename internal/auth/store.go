@@ -17,12 +17,18 @@ import (
 const sessionCookie = "eiga_session"
 const sessionLifetime = 30 * 24 * time.Hour
 
-var ErrInvalidCredentials = errors.New("invalid username or password")
-var ErrUsernameTaken = errors.New("username already exists")
+var (
+	ErrInvalidCredentials   = errors.New("invalid username or password")
+	ErrUserExists           = errors.New("username already exists")
+	ErrUnauthorized         = errors.New("unauthorized")
+	ErrInvalidInput         = errors.New("invalid input")
+	ErrRegistrationDisabled = errors.New("registration is disabled")
+)
 
 type User struct {
 	ID       int64  `json:"id"`
 	Username string `json:"username"`
+	IsAdmin  bool   `json:"is_admin"`
 }
 
 type Progress struct {
@@ -34,10 +40,15 @@ type Progress struct {
 }
 
 type Store struct {
-	db *sql.DB
+	db          *sql.DB
+	tokenSecret []byte
 }
 
 func Open(path string) (*Store, error) {
+	return OpenWithSecret(path, "")
+}
+
+func OpenWithSecret(path, tokenSecret string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, err
@@ -46,7 +57,7 @@ func Open(path string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 
-	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;`); err != nil {
+	if _, err := db.Exec(`PRAGMA foreign_keys = ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -56,7 +67,18 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 
-	return &Store{db: db}, nil
+	var secret []byte
+	if tokenSecret != "" {
+		secret = []byte(tokenSecret)
+	} else {
+		secret = make([]byte, 32)
+		if _, err := rand.Read(secret); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+
+	return &Store{db: db, tokenSecret: secret}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -67,6 +89,7 @@ CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
+    is_admin INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 
@@ -89,7 +112,39 @@ CREATE TABLE IF NOT EXISTS watch_progress (
 );
 CREATE INDEX IF NOT EXISTS idx_progress_recent ON watch_progress(user_id, last_watched DESC);
 `)
-	return err
+	if err != nil {
+		return err
+	}
+
+	// Ensure existing DBs from pre-admin schema gain the is_admin column.
+	rows, err := db.Query(`PRAGMA table_info(users)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	hasAdmin := false
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull int
+		var dflt sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == "is_admin" {
+			hasAdmin = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !hasAdmin {
+		if _, err := db.Exec(`ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) UserCount() (int, error) {
@@ -99,6 +154,12 @@ func (s *Store) UserCount() (int, error) {
 }
 
 func (s *Store) CreateUser(username, password string) (User, error) {
+	return s.CreateUserChecked(username, password, true, false)
+}
+
+// CreateUserChecked creates a user atomically. The first user in the database is
+// promoted to admin. Subsequent users require allowRegistration or requesterIsAdmin.
+func (s *Store) CreateUserChecked(username, password string, allowRegistration, requesterIsAdmin bool) (User, error) {
 	username = strings.TrimSpace(username)
 	if len(username) < 2 || len(username) > 32 || len(password) < 6 || len(password) > 128 {
 		return User{}, errors.New("username must be 2-32 characters and password must be 6-128 characters")
@@ -109,11 +170,30 @@ func (s *Store) CreateUser(username, password string) (User, error) {
 		return User{}, err
 	}
 
+	tx, err := s.db.Begin()
+	if err != nil {
+		return User{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var count int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
+		return User{}, err
+	}
+	if count > 0 && !allowRegistration && !requesterIsAdmin {
+		return User{}, ErrRegistrationDisabled
+	}
+
+	isAdmin := 0
+	if count == 0 {
+		isAdmin = 1
+	}
+
 	now := time.Now().UTC().Format(time.RFC3339)
-	res, err := s.db.Exec(`INSERT INTO users(username, password_hash, created_at) VALUES(?,?,?)`, username, string(hash), now)
+	res, err := tx.Exec(`INSERT INTO users(username, password_hash, is_admin, created_at) VALUES(?,?,?,?)`, username, string(hash), isAdmin, now)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
-			return User{}, ErrUsernameTaken
+			return User{}, ErrUserExists
 		}
 		return User{}, err
 	}
@@ -121,20 +201,36 @@ func (s *Store) CreateUser(username, password string) (User, error) {
 	if err != nil {
 		return User{}, err
 	}
-	return User{ID: id, Username: username}, nil
+	if err := tx.Commit(); err != nil {
+		return User{}, err
+	}
+	return User{ID: id, Username: username, IsAdmin: isAdmin == 1}, nil
 }
 
 func (s *Store) Authenticate(username, password string) (User, error) {
 	var u User
 	var hash string
-	err := s.db.QueryRow(`SELECT id, username, password_hash FROM users WHERE username = ?`, strings.TrimSpace(username)).Scan(&u.ID, &u.Username, &hash)
+	var isAdmin int
+	err := s.db.QueryRow(`SELECT id, username, password_hash, is_admin FROM users WHERE username = ?`, strings.TrimSpace(username)).Scan(&u.ID, &u.Username, &hash, &isAdmin)
 	if err != nil {
 		return User{}, ErrInvalidCredentials
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
 		return User{}, ErrInvalidCredentials
 	}
+	u.IsAdmin = isAdmin != 0
 	return u, nil
+}
+
+func (s *Store) UserByID(id int64) (User, bool) {
+	var u User
+	var isAdmin int
+	err := s.db.QueryRow(`SELECT id, username, is_admin FROM users WHERE id = ?`, id).Scan(&u.ID, &u.Username, &isAdmin)
+	if err != nil {
+		return User{}, false
+	}
+	u.IsAdmin = isAdmin != 0
+	return u, true
 }
 
 func randomToken() (string, error) {
@@ -178,11 +274,12 @@ func (s *Store) UserFromRequest(r *http.Request) (User, bool) {
 	}
 
 	var u User
+	var isAdmin int
 	var expires string
 	err = s.db.QueryRow(`
-SELECT u.id, u.username, se.expires_at
+SELECT u.id, u.username, u.is_admin, se.expires_at
 FROM sessions se JOIN users u ON u.id = se.user_id
-WHERE se.token_hash = ?`, hashToken(cookie.Value)).Scan(&u.ID, &u.Username, &expires)
+WHERE se.token_hash = ?`, hashToken(cookie.Value)).Scan(&u.ID, &u.Username, &isAdmin, &expires)
 	if err != nil {
 		return User{}, false
 	}
@@ -192,26 +289,31 @@ WHERE se.token_hash = ?`, hashToken(cookie.Value)).Scan(&u.ID, &u.Username, &exp
 		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token_hash = ?`, hashToken(cookie.Value))
 		return User{}, false
 	}
+	u.IsAdmin = isAdmin != 0
 	return u, true
 }
 
-func SetSessionCookie(w http.ResponseWriter, token string) {
+func SetSessionCookie(w http.ResponseWriter, token string, secure ...bool) {
+	isSecure := len(secure) > 0 && secure[0]
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   isSecure,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(sessionLifetime.Seconds()),
 	})
 }
 
-func ClearSessionCookie(w http.ResponseWriter) {
+func ClearSessionCookie(w http.ResponseWriter, secure ...bool) {
+	isSecure := len(secure) > 0 && secure[0]
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   isSecure,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 	})

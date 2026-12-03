@@ -23,6 +23,8 @@ let progress = {};
 let history = [];
 let authUser = null;
 let authStatus = null;
+let serverConfig = { public_url: "", casting_enabled: false, download_enabled: true, allow_registration: false, subtitle_providers: { opensubtitles: false, subsource: false }, default_subtitle_languages: ["en"] };
+let castSdkLoaded = false;
 let saveTimer = null;
 let authBusy = false;
 
@@ -64,7 +66,11 @@ async function api(path, options = {}) {
   const response = await fetch(path, {
     credentials: "same-origin",
     ...options,
-    headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) }
+    headers: {
+      "X-Requested-With": "Eiga",
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(options.headers || {})
+    }
   });
   if (!response.ok) {
     const text = await response.text();
@@ -135,7 +141,9 @@ function authScreen(mode = "login") {
     </form>
     ${setup ? "" : register
       ? `<div class="auth-switch">Already have an account? <button type="button" id="loginSwitch">Log in</button></div>`
-      : `<div class="auth-switch">Don't have an account? <button type="button" id="registerSwitch">Create Account</button></div>`}
+      : (authStatus && authStatus.allow_registration
+          ? `<div class="auth-switch">Don't have an account? <button type="button" id="registerSwitch">Create Account</button></div>`
+          : `<div class="auth-switch">Private server · Ask an administrator for an account.</div>`)}
   </div></section>`;
 }
 
@@ -218,6 +226,16 @@ async function loadUserData() {
   try {
     progress = await api("/api/progress") || {};
     history = await api("/api/history") || [];
+    try {
+      serverConfig = await api("/api/config") || serverConfig;
+      if (serverConfig.casting_enabled && !castSdkLoaded) {
+        castSdkLoaded = true;
+        const s = document.createElement("script");
+        s.src = "https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1";
+        s.async = true;
+        document.head.appendChild(s);
+      }
+    } catch (_) {}
   } catch (err) {
     if (err.status === 401) {
       authUser = null;
@@ -556,6 +574,7 @@ function detail(itemId) {
       </div>
     </div>
     ${groups.join("") || `<section class="section"><div class="empty">No video files found.</div></section>`}
+    <div id="pluginDetailPanels"></div>
   </section>`;
 }
 
@@ -620,13 +639,27 @@ function watchPage(itemId, mediaId) {
   const index = sequence.findIndex(e => e.id === media.id);
   const previous = sequence[index - 1];
   const next = sequence[index + 1];
+  const subs = Array.isArray(media.subtitles) ? media.subtitles : [];
+  const trackTags = subs.map((s, i) => `<track kind="subtitles" src="${esc(mediaUrl(s.path))}" srclang="${esc(s.language || "und")}" label="${esc(s.label || s.language || "Subtitles")}"${i === 0 ? " default" : ""}>`).join("");
+  const downloadBtn = serverConfig.download_enabled !== false
+    ? `<a class="btn icon-button" href="${esc(mediaUrl(media.path))}?download=1" download="${esc(downloadName(item, media))}" aria-label="Download" title="Download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 21h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>`
+    : "";
+  const castBtn = serverConfig.casting_enabled && window.eigaCast
+    ? `<button class="btn" id="castBtn" style="${window.eigaCast.isAvailable() || window.eigaCast.isCasting() ? "" : "display:none"}">${window.eigaCast.isCasting() ? "Stop Cast" : "Cast"}</button>`
+    : "";
+  const providers = serverConfig.subtitle_providers || {};
+  const subSearchBtn = (providers.opensubtitles || providers.subsource)
+    ? `<button class="btn" id="subtitleSearchBtn">Subtitles</button>`
+    : "";
   return `<section class="watch-page" id="watchPlayer">
     <div class="watch-header"><div><div class="eyebrow">${esc(mediaContext(item, media))}</div><h1>${esc(item.title)}</h1><div class="muted">${esc(media.title)}</div></div></div>
-    <video class="watch-video" id="video" controls playsinline></video>
-    <div class="watch-actions">
+    <video class="watch-video" id="video" controls playsinline>${trackTags}</video>
+    <div class="watch-actions" id="watchActions">
       <button class="btn" onclick="location.hash='/item/${encodeURIComponent(item.id)}'">Back to ${esc(CATEGORY_LABELS[item.category] || "Library")}</button>
       ${previous ? `<button class="btn" id="previousEpisode">Previous</button>` : `<button class="btn" disabled>First</button>`}
-      <a class="btn icon-button" href="${esc(mediaUrl(media.path))}" download="${esc(downloadName(item, media))}" aria-label="Download" title="Download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 21h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      ${downloadBtn}
+      ${subSearchBtn}
+      ${castBtn}
       ${next ? `<button class="btn primary" id="nextEpisode">Next</button>` : `<button class="btn" disabled>Last</button>`}
     </div>
   </section>`;
@@ -682,6 +715,157 @@ function setupWatchPlayer(itemId, mediaId) {
   if (previousButton && previous) previousButton.onclick = () => { location.hash = watchHash(item.id, previous.id); };
   const nextButton = document.getElementById("nextEpisode");
   if (nextButton && next) nextButton.onclick = () => { location.hash = watchHash(item.id, next.id); };
+
+  const subSearchBtn = document.getElementById("subtitleSearchBtn");
+  if (subSearchBtn) subSearchBtn.onclick = () => openSubtitleModal(item, media, activeVideo);
+
+  const castBtn = document.getElementById("castBtn");
+  if (castBtn && window.eigaCast) {
+    const syncCastBtn = ({ available, casting }) => {
+      castBtn.style.display = available || casting ? "" : "none";
+      castBtn.textContent = casting ? "Stop Cast" : "Cast";
+    };
+    window.eigaCast.subscribe(syncCastBtn);
+    castBtn.onclick = async () => {
+      if (window.eigaCast.isCasting()) {
+        window.eigaCast.stopCasting();
+        return;
+      }
+      try {
+        await window.eigaCast.castMedia({
+          item,
+          media,
+          startTime: activeVideo.currentTime || (resume && resume.position_seconds) || 0,
+          config: serverConfig,
+          onSync: (pos, dur, paused) => saveProgress(media.id, pos, dur, false, false),
+        });
+        activeVideo.pause();
+      } catch (err) {
+        alert(err.message || "Could not start casting");
+      }
+    };
+  }
+
+  const actionsEl = document.getElementById("watchActions");
+  if (actionsEl && window.eiga) {
+    for (const pb of window.eiga.getPlayerButtons()) {
+      const btn = document.createElement("button");
+      btn.className = "btn";
+      btn.title = pb.tooltip;
+      btn.textContent = pb.tooltip;
+      btn.onclick = () => pb.onClick({ item, media, video: activeVideo });
+      actionsEl.appendChild(btn);
+    }
+  }
+}
+
+function openSubtitleModal(item, media, activeVideo) {
+  const existing = document.getElementById("subtitleOverlay");
+  if (existing) existing.remove();
+
+  const providers = serverConfig.subtitle_providers || {};
+  const defaultLang = (Array.isArray(serverConfig.default_subtitle_languages) && serverConfig.default_subtitle_languages[0]) || "en";
+  const defaultQuery = item.category === "movies" ? item.title : `${item.title} ${media.title}`.trim();
+
+  const overlay = document.createElement("div");
+  overlay.id = "subtitleOverlay";
+  overlay.className = "overlay";
+  overlay.innerHTML = `<div class="searchbox">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+      <strong>Find Subtitles</strong>
+      <button class="btn" id="closeSubModal">Close</button>
+    </div>
+    <form class="sub-modal-row" id="subSearchForm">
+      <input id="subQueryInput" value="${esc(defaultQuery)}" placeholder="Title or release...">
+      <input id="subLangInput" value="${esc(defaultLang)}" placeholder="Language (e.g. en)" style="max-width:110px">
+      <select id="subProviderSelect">
+        <option value="all">All Providers</option>
+        ${providers.opensubtitles ? `<option value="opensubtitles">OpenSubtitles</option>` : ""}
+        ${providers.subsource ? `<option value="subsource">SubSource</option>` : ""}
+      </select>
+      <button class="btn primary" type="submit">Search</button>
+    </form>
+    <div id="subSearchStatus" class="muted" style="margin-bottom:8px"></div>
+    <div id="subSearchResults"></div>
+  </div>`;
+  document.body.appendChild(overlay);
+
+  const closeModal = () => overlay.remove();
+  document.getElementById("closeSubModal").onclick = closeModal;
+  overlay.onclick = e => { if (e.target === overlay) closeModal(); };
+
+  const statusEl = document.getElementById("subSearchStatus");
+  const resultsEl = document.getElementById("subSearchResults");
+
+  async function runSearch() {
+    const q = document.getElementById("subQueryInput").value.trim();
+    const lang = document.getElementById("subLangInput").value.trim();
+    const prov = document.getElementById("subProviderSelect").value;
+    statusEl.textContent = "Searching...";
+    resultsEl.innerHTML = "";
+    try {
+      const qs = new URLSearchParams({ path: media.path, query: q, language: lang, provider: prov });
+      const data = await api(`/api/subtitles/search?${qs.toString()}`);
+      const list = Array.isArray(data.results) ? data.results : [];
+      const warns = Array.isArray(data.warnings) && data.warnings.length ? ` (${data.warnings.join("; ")})` : "";
+      statusEl.textContent = `${list.length} result${list.length === 1 ? "" : "s"}${warns}`;
+      resultsEl.innerHTML = list.map((r, idx) => `<div class="sub-result">
+        <div class="sub-result-meta">
+          <div class="sub-result-title">${esc(r.release || r.title || "Subtitle")}</div>
+          <div class="muted">${esc(r.provider)} · ${esc(r.language || "und")}${r.hearing_impaired ? " · HI" : ""}${r.downloads ? ` · ${r.downloads} downloads` : ""}</div>
+        </div>
+        <button class="btn" data-sub-dl="${idx}">Download</button>
+      </div>`).join("") || `<div class="empty">No matching subtitles found.</div>`;
+
+      list.forEach((r, idx) => {
+        const btn = resultsEl.querySelector(`[data-sub-dl="${idx}"]`);
+        if (!btn) return;
+        btn.onclick = async () => {
+          btn.disabled = true;
+          btn.textContent = "Saving...";
+          try {
+            const res = await api("/api/subtitles/download", {
+              method: "POST",
+              body: JSON.stringify({ media_path: media.path, provider: r.provider, id: r.id, language: r.language || lang })
+            });
+            const sub = res.subtitle;
+            if (sub && activeVideo) {
+              if (!Array.isArray(media.subtitles)) media.subtitles = [];
+              media.subtitles = media.subtitles.filter(s => s.path !== sub.path).concat([sub]);
+              const track = document.createElement("track");
+              track.kind = "subtitles";
+              track.src = mediaUrl(sub.path);
+              track.srclang = sub.language || "und";
+              track.label = sub.label || sub.language || "Subtitles";
+              track.default = true;
+              activeVideo.appendChild(track);
+              for (const t of activeVideo.textTracks) t.mode = "disabled";
+              if (activeVideo.textTracks.length) activeVideo.textTracks[activeVideo.textTracks.length - 1].mode = "showing";
+            }
+            btn.textContent = res.cached ? "Cached" : "Saved";
+            statusEl.textContent = `Subtitle saved${res.cached ? " to cache" : " beside media"} and activated.`;
+            api("/api/library", { cache: "no-store" }).then(d => {
+              library = {
+                movies: (Array.isArray(d.movies) ? d.movies : []).map(x => normalizeItem(x, "movies")).sort((a, b) => natural(a.title, b.title)),
+                tv: (Array.isArray(d.tv) ? d.tv : []).map(x => normalizeItem(x, "tv")).sort((a, b) => natural(a.title, b.title)),
+                anime: (Array.isArray(d.anime) ? d.anime : []).map(x => normalizeItem(x, "anime")).sort((a, b) => natural(a.title, b.title)),
+                videos: (Array.isArray(d.videos) ? d.videos : []).map(x => normalizeItem(x, "videos")).sort((a, b) => natural(a.title, b.title))
+              };
+            }).catch(() => {});
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = "Download";
+            statusEl.textContent = err.message || "Download failed";
+          }
+        };
+      });
+    } catch (err) {
+      statusEl.textContent = err.message || "Search failed";
+    }
+  }
+
+  document.getElementById("subSearchForm").onsubmit = e => { e.preventDefault(); runSearch(); };
+  runSearch();
 }
 
 async function router() {
@@ -690,7 +874,23 @@ async function router() {
   disposeWatchPlayer();
   if (!parts.length) app.innerHTML = home();
   else if (CATEGORY_ORDER.includes(parts[0]) && parts.length === 1) app.innerHTML = browseCategory(parts[0]);
-  else if (parts[0] === "item" && parts[1]) app.innerHTML = detail(parts.slice(1).join("/"));
+  else if (parts[0] === "item" && parts[1]) {
+    const itemId = parts.slice(1).join("/");
+    app.innerHTML = detail(itemId);
+    const panelHost = document.getElementById("pluginDetailPanels");
+    const itemObj = findItem(decodeURIComponent(itemId)) || findItem(itemId);
+    if (panelHost && itemObj && window.eiga) {
+      for (const panel of window.eiga.getDetailPanels()) {
+        const sec = document.createElement("section");
+        sec.className = "section";
+        sec.innerHTML = `<h2>${esc(panel.title)}</h2>`;
+        const content = panel.render(itemObj);
+        if (typeof content === "string") sec.insertAdjacentHTML("beforeend", content);
+        else if (content instanceof Node) sec.appendChild(content);
+        panelHost.appendChild(sec);
+      }
+    }
+  }
   else if (parts[0] === "special" && parts[1] && parts[2]) app.innerHTML = specialDetail(decodeURIComponent(parts[1]), decodeURIComponent(parts.slice(2).join("/")));
   else if (parts[0] === "watch" && parts[1] && parts[2]) {
     const itemId = decodeURIComponent(parts[1]);
@@ -710,7 +910,7 @@ async function saveProgress(path, position, duration, completed = false, keepali
   const item = { media_path: path, position_seconds: Math.max(0, position || 0), duration_seconds: duration, completed: completed || (position >= duration * 0.9) };
   progress[path] = { ...progress[path], ...item, last_watched: new Date().toISOString() };
   if (keepalive) {
-    try { await fetch("/api/progress", { method: "PUT", credentials: "same-origin", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(item) }); } catch (_) {}
+    try { await fetch("/api/progress", { method: "PUT", credentials: "same-origin", keepalive: true, headers: { "Content-Type": "application/json", "X-Requested-With": "Eiga" }, body: JSON.stringify(item) }); } catch (_) {}
     return;
   }
   try { await api("/api/progress", { method: "PUT", body: JSON.stringify(item) }); } catch (err) { if (err.status === 401) { authUser = null; renderAuth("login"); } }
@@ -729,9 +929,17 @@ function closeProfileMenu() { const m = document.getElementById("profileMenu"); 
 function showProfileMenu() {
   closeProfileMenu();
   const menu = document.createElement("div"); menu.id = "profileMenu"; menu.className = "profile-menu";
-  menu.innerHTML = `<div class="profile-name">${esc(authUser.username)}</div><button id="historyLink">Watch History</button><button id="logoutBtn">Log Out</button>`;
+  const pluginItems = window.eiga ? window.eiga.getMenuItems() : [];
+  menu.innerHTML = `<div class="profile-name">${esc(authUser.username)}${authUser.is_admin ? " (admin)" : ""}</div><button id="historyLink">Watch History</button><button id="rescanBtn">Rescan Library</button>${authUser.is_admin ? `<button id="reloadPluginsBtn">Reload Plugins</button>` : ""}${pluginItems.map((m, idx) => `<button data-plugin-menu="${idx}">${esc(m.label)}</button>`).join("")}<button id="logoutBtn">Log Out</button>`;
   document.body.appendChild(menu);
   document.getElementById("historyLink").onclick = () => { closeProfileMenu(); location.hash = "/history"; };
+  document.getElementById("rescanBtn").onclick = async () => { closeProfileMenu(); try { await api("/api/libraries/scan", { method: "POST" }); await loadLibrary(); } catch (_) {} };
+  const reloadBtn = document.getElementById("reloadPluginsBtn");
+  if (reloadBtn) reloadBtn.onclick = async () => { closeProfileMenu(); try { await api("/api/plugins/all/reload", { method: "POST" }); if (window.loadEigaPlugins) await window.loadEigaPlugins(); } catch (_) {} };
+  pluginItems.forEach((m, idx) => {
+    const el = menu.querySelector(`[data-plugin-menu="${idx}"]`);
+    if (el) el.onclick = () => { closeProfileMenu(); m.onClick(); };
+  });
   document.getElementById("logoutBtn").onclick = async () => { closeProfileMenu(); saveCurrentProgress(true); try { await api("/api/auth/logout", { method: "POST" }); } catch (_) {} authUser = null; progress = {}; history = []; library = { movies: [], tv: [], anime: [], videos: [] }; renderAuth("login"); };
 }
 
@@ -758,5 +966,6 @@ searchInput.addEventListener("input", () => {
 window.addEventListener("hashchange", router);
 
 (async () => {
+  if (window.loadEigaPlugins) await window.loadEigaPlugins();
   if (await bootstrapAuth()) await loadUserData().then(loadLibrary);
 })();

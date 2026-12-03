@@ -29,7 +29,7 @@ func TestCLI_ZeroConfigStartupAndShutdown(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- run(ctx, cfgPath, "127.0.0.1:0", readyCh)
+		errCh <- run(ctx, runOptions{configPath: cfgPath, addrOverride: "127.0.0.1:0"}, readyCh)
 	}()
 
 	var baseURL string
@@ -60,13 +60,13 @@ func TestCLI_ZeroConfigStartupAndShutdown(t *testing.T) {
 		t.Fatalf("expected 200 OK, got %d", resp.StatusCode)
 	}
 	var body struct {
-		HasUsers bool `json:"has_users"`
+		SetupRequired bool `json:"setup_required"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode status: %v", err)
 	}
-	if body.HasUsers {
-		t.Errorf("expected has_users=false on fresh database")
+	if !body.SetupRequired {
+		t.Errorf("expected setup_required=true on fresh database")
 	}
 
 	// Cancel context -> graceful shutdown

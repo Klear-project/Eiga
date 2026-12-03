@@ -1,0 +1,13 @@
+.git
+.github
+.superpowers
+dist
+data
+Media
+plugins
+packaging
+config.toml
+compose.yml
+eiga
+*.exe
+*.test

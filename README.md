@@ -6,16 +6,17 @@ A lightweight, self-hosted private media server written in Go for **Movies**, **
 
 - **Four Library Categories**: Dedicated sections for **Movies**, **TV Shows**, **Anime**, and **Videos**, loaded either from one shared root folder or separate directories per category.
 - **Continue Watching Showcase**: Featured backdrop-merged Continue Watching banner with instant resume, next-episode queuing, and a secondary grid when multiple titles are in progress.
-- **Multi-User Auth & History**: Password-protected accounts (bcrypt + SHA-256 `HttpOnly` session cookies), guided first-run account setup, and private per-user progress/history in SQLite.
-- **Smart Library Scanner**: Supports `Season XX` / `SXX` folders, `SxxExx` / `1x02` / numeric episode sorting, `Movies`, `OVA`, `Specials`, standalone movie/video files, nested video collections, and `poster.*` / `backdrop.*` artwork.
-- **Browser Compatibility Remuxing**: Automatically detects MPEG-TS streams inside `.mp4` files via `ffprobe` and remuxes them with `ffmpeg` into cached, fast-start MP4 files.
-- **Zero CGO Required**: Uses `modernc.org/sqlite` (pure Go SQLite).
+- **Embedded Single Binary**: Web UI assets are compiled directly into the `eiga` binary via `go:embed` with zero CGO (`modernc.org/sqlite`).
+- **Multi-User Auth & Admin Gate**: Password-protected accounts (bcrypt + SHA-256 `HttpOnly` session cookies), first-user admin setup, configurable `allow_registration`, and private per-user progress/history.
+- **Smart Library Scanner & Subtitles**: Supports `Season XX` / `SXX` folders, `SxxExx` / `1x02` / numeric episode sorting, `Movies`, `OVA`, `Specials`, nested video collections, `poster.*` / `backdrop.*` artwork, sidecar `.srt`/`.vtt` subtitles (converted on the fly to WebVTT), remote subtitle search & download via **OpenSubtitles** and **SubSource** (with read-only fallback cache), and periodic/manual rescans.
+- **Browser Compatibility Remuxing**: Automatically detects MPEG-TS streams inside `.mp4` files via `ffprobe` and remuxes them with `ffmpeg` into an LRU-bounded local cache (`max_cache_gb`).
+- **Google Cast & Plugins**: Ephemeral HMAC stream tokens for Google Cast and process-isolated JSON-RPC 2.0 / frontend UI plugins.
 
 ---
 
 ## Prerequisites
 
-1. **Go 1.22 or newer**
+1. **Go 1.27 or newer** (see `go.mod`)
    - Download from [go.dev/dl](https://go.dev/dl/)
    - Verify with `go version`
 
@@ -54,9 +55,28 @@ A lightweight, self-hosted private media server written in Go for **Movies**, **
      go build -o eiga.exe ./cmd/eiga
      ```
 
-4. **Run the server** *(from the repository root so `./web` static assets are found)*:
+4. **Run the server** *(auto-generates `config.toml` if missing; static assets are embedded)*:
    - Linux / macOS: `./eiga`
    - Windows: `.\eiga.exe`
+
+### Docker and Compose
+
+Multi-architecture images (`linux/amd64`, `linux/arm64`, `linux/arm/v7`) with FFmpeg bundled are published to `ghcr.io/klear-project/eiga`:
+
+```bash
+docker compose up -d
+```
+
+See [compose.yml](compose.yml) (exposes port `8082` and mounts `./config`, `./data`, `./plugins`, and `./Media` under `/eiga`).
+
+### Subtitle Providers (OpenSubtitles & SubSource)
+
+Configure `[subtitles.opensubtitles]` and/or `[subtitles.subsource]` in `config.toml` (or via environment variables) to search and download `.srt`/`.vtt` subtitles directly from the player:
+
+- **OpenSubtitles** (`api_key`, `user_agent`, plus `username` / `password` for Bearer JWT downloads): `EIGA_OPENSUBTITLES_API_KEY`, `EIGA_OPENSUBTITLES_USER_AGENT`, `EIGA_OPENSUBTITLES_USERNAME`, `EIGA_OPENSUBTITLES_PASSWORD`
+- **SubSource** (`api_key`): `EIGA_SUBSOURCE_API_KEY`
+
+Downloaded subtitles are saved as `<video>.<lang>.(srt|vtt)` beside the video file, or under `[subtitles].cache_path` (`./data/subtitles`) when media directories are read-only.
 
 5. **Open in your browser**:
    Visit `http://localhost:8082` (or the address configured in `config.toml`) and create your first user account.
@@ -122,4 +142,4 @@ Media/
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [GNU Affero General Public License v3.0](LICENSE).

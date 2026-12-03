@@ -1,0 +1,13 @@
+services:
+  eiga:
+    image: ghcr.io/klear-project/eiga:latest
+    build: .
+    container_name: eiga
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
+    volumes:
+      - ./config:/eiga/config
+      - ./data:/eiga/data
+      - ./plugins:/eiga/plugins
+      - ./Media:/eiga/Media

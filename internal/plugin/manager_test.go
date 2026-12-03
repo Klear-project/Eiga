@@ -11,7 +11,7 @@ import (
 
 	"github.com/Klear-project/Eiga/internal/auth"
 	"github.com/Klear-project/Eiga/internal/config"
-	"github.com/Klear-project/Eiga/internal/database"
+	"github.com/Klear-project/Eiga/internal/library"
 	"github.com/Klear-project/Eiga/internal/plugin"
 	"github.com/Klear-project/Eiga/internal/server"
 )
@@ -170,17 +170,22 @@ func TestPlugin_AssetServing(t *testing.T) {
 
 	cfg := config.DefaultConfig()
 	cfg.Database.Path = filepath.Join(tmp, "plugin_srv.db")
+	cfg.Media.Root = filepath.Join(tmp, "empty-media")
 	cfg.Plugins.Enabled = true
 	cfg.Plugins.Directory = pluginsDir
 
-	db, err := database.Open(cfg.Database.Path)
+	store, err := auth.OpenWithSecret(cfg.Database.Path, "secret")
 	if err != nil {
-		t.Fatalf("open db: %v", err)
+		t.Fatalf("open store: %v", err)
 	}
-	defer db.Close()
+	defer store.Close()
 
-	authSvc := auth.NewService(db, "secret")
-	srv := server.NewServer(cfg, db, authSvc)
+	libMgr, err := library.NewManager(cfg.Media.Root, nil)
+	if err != nil {
+		t.Fatalf("open library: %v", err)
+	}
+
+	srv := server.NewServer(cfg, store, libMgr)
 
 	// GET /api/plugins
 	req := httptest.NewRequest(http.MethodGet, "/api/plugins", nil)
